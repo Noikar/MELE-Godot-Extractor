@@ -485,7 +485,20 @@ public class TextureCache
             return null;
         string[] path = import.InstancedFullPath.Split('.', 2);
         IMEPackage file = path.Length == 2 ? EntryScope.OpenShared(Path.Combine(Path.GetDirectoryName(pcc.FilePath)!, path[0] + ".pcc")) : null;
-        return file?.FindExport(path[1]) ?? Resolve(pcc, uIndex);
+        return file?.FindExport(path[1]) ?? AreaExport(pcc, import) ?? Resolve(pcc, uIndex);
+    }
+
+    // LE2 and LE3 cook what an area's levels share into its persistent level: a BioD_<area>_*
+    // sublevel's imports (an LE2 crowd's head materials) are exports of BioP_<area>.pcc.
+    internal static ExportEntry AreaExport(IMEPackage pcc, ImportEntry import)
+    {
+        if (pcc.Game is not (MEGame.LE2 or MEGame.LE3))
+            return null;
+        string[] name = Path.GetFileNameWithoutExtension(pcc.FilePath).Split('_');
+        if (name.Length < 2 || !name[0].Equals("BioD", StringComparison.OrdinalIgnoreCase))
+            return null;
+        string persistent = Path.Combine(Path.GetDirectoryName(pcc.FilePath)!, $"BioP_{name[1]}.pcc");
+        return File.Exists(persistent) ? EntryScope.OpenShared(persistent)?.FindExport(import.InstancedFullPath) : null;
     }
 
     // Bakes an unlit translucent material from its compiled pixel shader (ShaderAnalysis):

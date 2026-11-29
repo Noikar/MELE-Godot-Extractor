@@ -31,6 +31,8 @@ Not affiliated with or endorsed by EA, BioWare, or ME3Tweaks.
 - **Powers** (through a powers manifest): ME3's effects for a power as `vfx.glb`, with their
   particle systems and translated shaders, and LE2/LE3's Wwise sounds as `.wav` with
   `sounds.json`, decoded by [vgmstream](https://github.com/vgmstream/vgmstream).
+- **Heads** (`heads`): a survey of every morph face in the three games' level packages, with
+  what references it and the colors it carries, as JSON ids and paths for a character creator.
 - **Manifests** (`manifest`): batch exports from a JSON list. This is what a game runs on first
   launch, with machine-readable progress lines.
 - **Inspection tools** for working out a new level or asset: `list`, `exports`, `props`,

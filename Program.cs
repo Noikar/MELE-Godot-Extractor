@@ -109,6 +109,7 @@ public static class Program
                 "level" when args.Length >= 3 => LevelCommand.Run(args[1], args[2..]),
                 "prop" when args.Length >= 4 => RunProp(args[1], args[2], args[3]),
                 "find" when args.Length >= 5 => FindCommand.Run(args[1], args[2], args[3], args[4]),
+                "heads" when args.Length >= 2 => LevelBuilder.RunHeads(args[1], args[2..]),
                 "manifest" when args.Length >= 4 => ManifestCommand.Run(args[1], args[3], args[4..]),
                 "extract" when args.Length >= 3 => ExtractCommand.Run(args[2]),
                 "music" when args.Length >= 3 => MusicCommand.Run(args[1], args[2..]),
@@ -180,6 +181,11 @@ public static class Program
               find <folder> <file glob> <class> <filter>
                   Searches every package matching the glob for exports of <class> whose path
                   contains <filter>, e.g.: find <CookedPCConsole> BioH_*.pcc AnimSequence Idle
+
+              heads <out.json> [--games ME1,ME2,ME3] [--glob <game>=<pattern>,...] [--only <package glob>] [--background]
+                  Harvests every BioMorphFace in the games' level packages (LE1 BIOA_*, LE2 and
+                  LE3 BioD_*) with its users and their colors, plus the quarian suits, into the
+                  creator's heads.json (an existing file's "exclude" list is kept).
 
               manifest <characters.json|weapons.json|levels.json|powers.json|canon.json|props.json|glyphs.json> <game root> <out folder> [--only <id>,...] [--lanes <n>]
                   Exports every entry of the manifest (character or weapon models, levels with their

@@ -39,12 +39,17 @@ public static class MeshCommand
     // and skin tone) on top of the morph face's. "--sounds" also exports the sounds the clips'
     // AnimNotify_Sounds play (a gun's fold clips) as .ogg files beside the .glb, listed on the
     // Armature node's extras as "clip_sounds": clip -> [{ time, file, volume, min_radius, max_radius }].
-    // "--vfx <BioWeaponVFXAppearance>" adds a gun's effects (WeaponVfx).
+    // "--vfx <BioWeaponVFXAppearance>" adds a gun's effects (WeaponVfx). "--max-texture <px>" caps
+    // every baked texture's size (the creator's head contact sheets bake at 256). "--morph-mat
+    // <MaterialInstance|->,..." after a --morph puts the wearer's head instances on its head, slot
+    // by slot ("-" keeps the head's own).
     public static int Run(string packagePath, string outPath, string[] args)
     {
         List<string> meshPaths = new List<string>();
         Dictionary<int, string[]> materialSwaps = new Dictionary<int, string[]>();
         List<string> morphs = new List<string>();
+        // Per --morph index: the wearer's head instances, by slot ("-" keeps the head's own).
+        Dictionary<int, string[]> morphSwaps = new Dictionary<int, string[]>();
         List<string> hidden = new List<string>();
         List<string> pawnOverrides = new List<string>();
         List<(string Path, string Clip, string Package, List<string> Bind)> anims = new List<(string Path, string Clip, string Package, List<string> Bind)>();
@@ -53,10 +58,13 @@ public static class MeshCommand
         (string Path, string Package)? check = null;
         bool sounds = false;
         string vfx = null;
+        int maxTexture = 0;
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--sounds")
                 sounds = true;
+            else if (args[i] == "--max-texture" && i + 1 < args.Length)
+                maxTexture = int.Parse(args[++i]);
             else if (args[i] == "--vfx" && i + 1 < args.Length)
                 vfx = args[++i];
             else if (args[i] == "--anim" && i + 1 < args.Length)
@@ -78,6 +86,8 @@ public static class MeshCommand
                 materialSwaps[meshPaths.Count - 1] = args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             else if (args[i] == "--morph" && i + 1 < args.Length)
                 morphs.Add(args[++i]);
+            else if (args[i] == "--morph-mat" && i + 1 < args.Length && morphs.Count > 0)
+                morphSwaps[morphs.Count - 1] = args[++i].Split(',', StringSplitOptions.TrimEntries);
             else if (args[i] == "--hide" && i + 1 < args.Length)
                 hidden.Add(args[++i]);
             else if (args[i] == "--override" && i + 1 < args.Length)
@@ -94,7 +104,7 @@ public static class MeshCommand
         using IMEPackage pcc = MEPackageHandler.OpenMEPackage(packagePath);
         MergedSkeleton skeleton = new MergedSkeleton();
         List<(string Name, SkeletalMesh Mesh)> parts = new List<(string Name, SkeletalMesh Mesh)>();
-        TextureCache textures = new TextureCache(pcc, hidden) { BakeShaders = true, ResolveImports = true };
+        TextureCache textures = new TextureCache(pcc, hidden) { BakeShaders = true, ResolveImports = true, MaxTextureSize = maxTexture };
 
         for (int m = 0; m < meshPaths.Count; m++)
         {
@@ -109,11 +119,37 @@ public static class MeshCommand
         }
 
         List<BoneOffset> faceBones = new List<BoneOffset>();
-        foreach (string morphPath in morphs)
+        for (int m = 0; m < morphs.Count; m++)
         {
-            ExportEntry export = FindExport(pcc, morphPath, "BioMorphFace");
+            ExportEntry export = FindExport(pcc, morphs[m], "BioMorphFace");
             BioMorphFace morph = new BioMorphFace(export);
-            parts.Add((morph.m_oBaseHead.ObjectName.Instanced, MorphFace.Apply(morph)));
+            SkeletalMesh head = MorphFace.Apply(morph);
+            // A base head (or hair) LEX loaded from another package (LE2's crowds import theirs
+            // from the area's BioP) has its material slots in that package's indices: point them
+            // at this package's entries of the same paths, which resolve as imports.
+            RemapMaterials(pcc, head, morph.BaseHead?.Export);
+            if (morph.HairMesh != null)
+                RemapMaterials(pcc, morph.HairMesh, morph.HairMesh.Export);
+            // The wearer's head component instances (LE2 and LE3 keep skin tones there).
+            // An instance goes on the slot whose material is its parent (LE2 cooks run-time
+            // instances in no slot order), else on its own position's slot.
+            if (morphSwaps.TryGetValue(m, out string[] swaps))
+            {
+                string[] slots = head.Materials.Select(i => pcc.GetEntry(i)?.InstancedFullPath).ToArray();
+                for (int s = 0; s < swaps.Length; s++)
+                {
+                    if (swaps[s] is "-" or "")
+                        continue;
+                    ExportEntry instance = FindExport(pcc, swaps[s], null);
+                    string parent = pcc.GetEntry(instance.GetProperties().GetProp<ObjectProperty>("Parent")?.Value ?? 0)?.InstancedFullPath;
+                    int slot = parent != null ? Array.IndexOf(slots, parent) : -1;
+                    if (slot < 0)
+                        slot = s;
+                    if (slot < head.Materials.Length)
+                        head.Materials[slot] = instance.UIndex;
+                }
+            }
+            parts.Add((morph.m_oBaseHead.ObjectName.Instanced, head));
             faceBones.AddRange(morph.BoneOffsets);
             if (morph.HairMesh != null)
                 parts.Add((morph.m_oHairMesh.ObjectName.Instanced, morph.HairMesh));
@@ -192,6 +228,17 @@ public static class MeshCommand
             foreach (IMEPackage other in animPackages.Values)
                 other.Dispose();
             ShaderAnalysis.Forget(pcc);
+        }
+    }
+
+    private static void RemapMaterials(IMEPackage pcc, SkeletalMesh mesh, ExportEntry source)
+    {
+        if (source == null || source.FileRef == pcc)
+            return;
+        for (int s = 0; s < mesh.Materials.Length; s++)
+        {
+            string path = source.FileRef.GetEntry(mesh.Materials[s])?.InstancedFullPath;
+            mesh.Materials[s] = path != null ? pcc.FindEntry(path)?.UIndex ?? 0 : 0;
         }
     }
 

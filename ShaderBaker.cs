@@ -497,9 +497,9 @@ public static partial class ShaderBaker
             if (EntryScope.OpenShared(Path.Combine(folder, file))?.FindExport(import.InstancedFullPath) is ExportEntry found)
                 return found;
         }
-        // The packages the game always has loaded (ME3's placeable master, BIOG_APL_MASTER_MATERIAL,
-        // is in SFXGame).
-        return TextureCache.Resolve(pcc, uIndex);
+        // An LE2/LE3 area's persistent level, then the packages the game always has loaded (ME3's
+        // placeable master, BIOG_APL_MASTER_MATERIAL, is in SFXGame).
+        return TextureCache.AreaExport(pcc, import) ?? TextureCache.Resolve(pcc, uIndex);
     }
 
     // Where a material's compiled shaders may live: the character's package, the base
