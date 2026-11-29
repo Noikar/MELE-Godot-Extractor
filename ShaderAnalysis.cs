@@ -214,10 +214,13 @@ public static class ShaderAnalysis
     // A material uniform's value: constants, parameters, and math folded from those. Values
     // that change at runtime are taken at time 0 (panners at their start, flicker at its low)
     // and flagged through varies. SelectionColor is the editor's selection highlight, black
-    // in game. Null for expression kinds this doesn't know.
-    public static double[] Evaluate(MaterialUniformExpression expression, ParameterLookup parameters, ref bool varies)
+    // in game. Null for expression kinds this doesn't know. live names the shader uniform a
+    // parameter is set through at runtime (a character's skin tone), or null for one that
+    // stays fixed; live parameters count as varying too, so Glsl keeps them as uniforms.
+    public static double[] Evaluate(MaterialUniformExpression expression, ParameterLookup parameters, ref bool varies,
+        Func<string, string> live = null)
     {
-        double[] Of(MaterialUniformExpression e, ref bool v) => Evaluate(e, parameters, ref v);
+        double[] Of(MaterialUniformExpression e, ref bool v) => Evaluate(e, parameters, ref v, live);
         switch (expression)
         {
             case MaterialUniformExpressionConstant c:
@@ -225,8 +228,12 @@ public static class ShaderAnalysis
             case MaterialUniformExpressionVectorParameter v:
                 if (v.ParameterName.Instanced == "SelectionColor")
                     return [0, 0, 0, 0];
+                if (live?.Invoke(v.ParameterName.Instanced) != null)
+                    varies = true;
                 return parameters(v.ParameterName.Instanced) ?? [v.DefaultValue.R, v.DefaultValue.G, v.DefaultValue.B, v.DefaultValue.A];
             case MaterialUniformExpressionScalarParameter s:
+                if (live?.Invoke(s.ParameterName.Instanced) != null)
+                    varies = true;
                 return parameters(s.ParameterName.Instanced) ?? [s.DefaultValue];
             case MaterialUniformExpression time when IsTime(time):
                 varies = true;
@@ -281,22 +288,27 @@ public static class ShaderAnalysis
     // A uniform that changes over time (Evaluate flagged it as varying) as Godot shading
     // language over TIME, one expression per component, following Evaluate case by case:
     // a value shorter than another applies its last component to the rest. Parts that don't
-    // change are folded into constants. Null for expression kinds Evaluate doesn't know.
-    public static string[] Glsl(MaterialUniformExpression expression, ParameterLookup parameters)
+    // change are folded into constants. Null for expression kinds Evaluate doesn't know. A live
+    // parameter (Evaluate) reads its uniform: a vec4 for a vector, a float for a scalar.
+    public static string[] Glsl(MaterialUniformExpression expression, ParameterLookup parameters, Func<string, string> live = null)
     {
         bool varies = false;
-        double[] folded = Evaluate(expression, parameters, ref varies);
+        double[] folded = Evaluate(expression, parameters, ref varies, live);
         if (folded == null)
             return null;
         if (!varies)
             return folded.Select(GlslFloat).ToArray();
 
-        string[] Of(MaterialUniformExpression e) => Glsl(e, parameters);
+        string[] Of(MaterialUniformExpression e) => Glsl(e, parameters, live);
         static string Get(string[] values, int i) => values[Math.Min(i, values.Length - 1)];
         switch (expression)
         {
             case MaterialUniformExpression time when IsTime(time):
                 return ["TIME"];
+            case MaterialUniformExpressionVectorParameter v when live?.Invoke(v.ParameterName.Instanced) is string uniform:
+                return [$"{uniform}.x", $"{uniform}.y", $"{uniform}.z", $"{uniform}.w"];
+            case MaterialUniformExpressionScalarParameter s when live?.Invoke(s.ParameterName.Instanced) is string uniform:
+                return [uniform];
             case MaterialUniformExpressionAppendVector append:
             {
                 string[] head = Of(append.A), tail = Of(append.B);

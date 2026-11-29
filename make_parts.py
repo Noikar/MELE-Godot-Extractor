@@ -7,7 +7,9 @@
 #     wearer through ME1's Items_ItemEffectLevels; ME1 has no salarian rows, so salarians wear
 #     ME1's own SAL_ARM_LGTa, and krogan have no light rows, so they wear Explorer's medium)
 #   - head: every harvested alien head left after the cull (heads.json: not named, not
-#     excluded), exported alone with its first wearer's head instances (--morph-mat)
+#     excluded), exported alone with its first wearer's head instances (--morph-mat), carrying
+#     its materials' shaders translated for the game's recoloring bake (--tints, CharacterTint),
+#     whose raw textures it shares with every other head in textures/ (--shared-textures)
 #
 # Frames: hmm (human men), hmf (human women and asari: asari wear HMF bodies), tur, sal, kro.
 # Every head and body of a frame shares its bind pose (Neck and Head within 2 mm, no rotation
@@ -43,6 +45,9 @@ UNREADABLE: set[str] = {
     "turian_me3_csec_turian_1_c4f1", "turian_me3_procit_medic2_tur_af2d",
 }
 HEAD_TEXTURE = "1024"
+# Where the heads' raw textures go, from a head's folder (heads/<species>/): textures/ beside
+# heads/, each file once by content, so heads of one base head share them.
+SHARED_TEXTURES = "../../textures"
 VERSION = 1
 
 
@@ -91,7 +96,7 @@ def main() -> None:
                 break
         parts.append({"id": h["id"], "part": "head", "species": h["species"], "frame": frame, "label": h["id"],
                       "package": package, "out": f"heads/{h['species']}/{h['id']}.glb",
-                      "args": args + ["--max-texture", HEAD_TEXTURE]})
+                      "args": args + ["--max-texture", HEAD_TEXTURE, "--tints", "--shared-textures", SHARED_TEXTURES]})
         heads += 1
 
     with open("parts.json", "w", encoding="utf-8", newline="\n") as out:

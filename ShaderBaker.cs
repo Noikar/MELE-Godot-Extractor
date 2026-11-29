@@ -33,8 +33,12 @@ namespace LexExport;
 // divided by SpecularScale when it passes 1) and the power in alpha as log2(power) / 8.
 public static partial class ShaderBaker
 {
+    // Map through BaseMaterial are what the albedo was baked from: the material's shader map,
+    // its no-lightmap base pass, the texture in each shader slot, the bake's size, and the base
+    // Material (TextureCache.TranslateTints translates that same shader for the game's own bake).
     public record Result(MemoryImage Albedo, MemoryImage? Normal, MemoryImage? Emissive, MemoryImage? Specular,
-        float SpecularScale, bool Cutout, string Note);
+        float SpecularScale, bool Cutout, string Note, MaterialShaderMap Map = null, string Asm = null,
+        IReadOnlyDictionary<int, ExportEntry> Slots = null, int Width = 0, int Height = 0, ExportEntry BaseMaterial = null);
 
     // The vertex factory a mesh draws with: skinned for characters (the default), local for
     // static meshes (props). Its no-lightmap base pass is baked; any no-lightmap variant will do.
@@ -176,7 +180,7 @@ public static partial class ShaderBaker
         string key = string.Join("|", reference.Id.ToString(), lightProgram != null ? lightReference.Id.ToString() : "-",
             maxSize.ToString(CultureInfo.InvariantCulture),
             string.Join(",", constants.Select(c => BitConverter.SingleToUInt32Bits(c).ToString("x8"))),
-            string.Join(",", slotTextures.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key}={kv.Value?.InstancedFullPath}")));
+            string.Join(",", slotTextures.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key}={(kv.Value != null ? TextureKey(kv.Value) : null)}")));
         lock (Baked)
         {
             if (Baked.TryGetValue(key, out Result reused))
@@ -403,7 +407,8 @@ public static partial class ShaderBaker
             () => albedoImage = DdsTextures.Encode(albedo, width, height, normalMap: false),
             () => normalImage = hasNormal ? DdsTextures.Encode(normal, width, height, normalMap: true) : (MemoryImage?)null,
             () => emissiveImage = hasEmissive ? DdsTextures.Encode(emissive, width, height, normalMap: false) : (MemoryImage?)null);
-        Result result = new Result(albedoImage, normalImage, emissiveImage, specularImage, specularScale, cutout, note);
+        Result result = new Result(albedoImage, normalImage, emissiveImage, specularImage, specularScale, cutout, note,
+            map, asm, slotTextures, width, height, baseMaterial);
         Remember(key, result);
         return result;
     }
@@ -502,6 +507,12 @@ public static partial class ShaderBaker
         return TextureCache.AreaExport(pcc, import) ?? TextureCache.Resolve(pcc, uIndex);
     }
 
+    // A texture's key in the run-wide caches (decoded texels, finished bakes): its game and path.
+    // The path alone isn't unique: LE1, LE2, and LE3 each cook their own BIOG_KRO_HED_PROMorph
+    // textures, and an ME3 krogan head baked with whichever game's mask a manifest run decoded
+    // first (its crest lost its red; found by the creator's recoloring check, 0.56.0.8).
+    internal static string TextureKey(ExportEntry texture) => $"{texture.Game}:{texture.InstancedFullPath}";
+
     // Where a material's compiled shaders may live: the character's package, the base
     // material's package, and the game's RefShaderCache.
     private static IEnumerable<ShaderCache> Caches(IMEPackage pcc, ExportEntry baseMaterial, string vertexFactory)
@@ -544,12 +555,12 @@ public static partial class ShaderBaker
             Texels texels;
             try
             {
-                texels = Cache.GetOrAdd(texture.InstancedFullPath, _ => new Lazy<Texels>(() => Decode(texture))).Value;
+                texels = Cache.GetOrAdd(TextureKey(texture), _ => new Lazy<Texels>(() => Decode(texture))).Value;
             }
             catch
             {
                 // A Lazy keeps its exception; let a later bake try this texture again.
-                Cache.TryRemove(texture.InstancedFullPath, out _);
+                Cache.TryRemove(TextureKey(texture), out _);
                 throw;
             }
             if (texels != null)

@@ -77,9 +77,11 @@ public static class ShaderTranslator
     // (Texture2D_<n>, TextureCube_<n>) and uniform values (UniformPixelVector_<n>,
     // UniformPixelScalar_<n>) it reads, so the caller can supply them. CutoutTextures: the
     // textures whose alpha decides a discard (a masked material's opacity mask), whose mips the
-    // Godot side rebuilds so the cutout keeps its coverage at a distance.
+    // Godot side rebuilds so the cutout keeps its coverage at a distance. ColorTextures: the
+    // textures the color (o0) or a discard depends on in any way, sample coordinates included
+    // (what a character's albedo bake needs; the rest only feed the normal).
     public record Translation(string Uniforms, string Code, SortedSet<int> Textures, SortedSet<int> Cubes,
-        SortedSet<int> Vectors, SortedSet<int> Scalars, SortedSet<int> CutoutTextures);
+        SortedSet<int> Vectors, SortedSet<int> Scalars, SortedSet<int> CutoutTextures, SortedSet<int> ColorTextures);
 
     public static Translation Translate(string asm, Policy policy, Func<int, TextureInfo> textureInfo,
         Func<int, TextureInfo> cubeInfo, out string failure)
@@ -168,6 +170,10 @@ public static class ShaderTranslator
         // names the alpha channels among its operand's in _cutouts.
         private readonly Dictionary<string, HashSet<(int Slot, char Channel)>> _flow = new();
         private readonly SortedSet<int> _cutouts = new();
+        // The texture slots each register component depends on in any way, through sample
+        // coordinates too, by "r0.x"; a discard adds its operand's to _discardDeps.
+        private readonly Dictionary<string, HashSet<int>> _deps = new();
+        private readonly HashSet<int> _discardDeps = new();
         // Whether the shader reads CameraWorldPos (so TEXCOORD5 is a world position), and
         // whether it samples the scene depth (soft edges where it meets geometry).
         private bool _worldPosition, _sceneDepth;
@@ -298,7 +304,10 @@ public static class ShaderTranslator
                 uniforms.AppendLine("uniform sampler2D shadow_texture : filter_linear, repeat_disable;");
             if (_special.Contains("light_attenuation_texture"))
                 uniforms.AppendLine("uniform sampler2D light_attenuation_texture : hint_default_white, filter_nearest;");
-            return new Translation(uniforms.ToString(), code.ToString(), _textures, _cubes, _vectors, _scalars, _cutouts);
+            SortedSet<int> colorTextures = new SortedSet<int>(_discardDeps);
+            for (int c = 0; c < 4; c++)
+                colorTextures.UnionWith(DepsOf("o0", c));
+            return new Translation(uniforms.ToString(), code.ToString(), _textures, _cubes, _vectors, _scalars, _cutouts, colorTextures);
         }
 
         private static string Hints(TextureInfo info, string filter)
@@ -396,6 +405,7 @@ public static class ShaderTranslator
         // coordinates (a parallax offset doesn't make a texture part of the mask).
         private void Track(string op, List<string> operands)
         {
+            TrackDeps(op, operands);
             if (op is "discard_nz" or "discard_z")
             {
                 foreach ((int slot, char channel) in FlowOf(operands[0], 0))
@@ -428,6 +438,61 @@ public static class ShaderTranslator
             SetFlow(operands[0], i => dot > 0
                 ? sources.SelectMany(s => Enumerable.Range(0, dot).SelectMany(c => FlowOf(s, c)))
                 : sources.SelectMany(s => FlowOf(s, i)));
+        }
+
+        // Follows texture dependencies through one instruction (see _deps): like Track, except
+        // that a sample also depends on everything its coordinates (and its other operands) do.
+        private void TrackDeps(string op, List<string> operands)
+        {
+            IEnumerable<int> All(string operand) => Enumerable.Range(0, 4).SelectMany(c => DepsOf(operand, c));
+            if (op is "discard_nz" or "discard_z")
+            {
+                _discardDeps.UnionWith(DepsOf(operands[0], 0));
+                return;
+            }
+            if (op.StartsWith("sample"))
+            {
+                Match t = Operand.Match(operands[2]);
+                HashSet<int> deps = operands.Skip(1).Where((_, i) => i != 1 && i != 2).SelectMany(All).ToHashSet();
+                if (t.Success && t.Groups["reg"].Value == "t"
+                    && _resources.TryGetValue(int.Parse(t.Groups["num"].Value), out (string Name, bool Cube) resource)
+                    && resource.Name.StartsWith("texture_"))
+                    deps.Add(int.Parse(resource.Name["texture_".Length..]));
+                SetDeps(operands[0], _ => deps);
+                return;
+            }
+            if (op == "sincos")
+            {
+                SetDeps(operands[0], i => DepsOf(operands[2], i));
+                SetDeps(operands[1], i => DepsOf(operands[2], i));
+                return;
+            }
+            int dot = op switch { "dp2" => 2, "dp3" => 3, "dp4" => 4, _ => 0 };
+            List<string> sources = operands.Skip(1).ToList();
+            SetDeps(operands[0], i => dot > 0
+                ? sources.SelectMany(s => Enumerable.Range(0, dot).SelectMany(c => DepsOf(s, c)))
+                : sources.SelectMany(s => DepsOf(s, i)));
+        }
+
+        private IEnumerable<int> DepsOf(string operand, int component)
+        {
+            Match m = Operand.Match(operand);
+            if (operand.StartsWith("l(") || !m.Success || m.Groups["reg"].Value is not ("r" or "o"))
+                return [];
+            string swizzle = m.Groups["swz"].Success ? Swizzle4(m.Groups["swz"].Value) : "xyzw";
+            return _deps.TryGetValue($"{m.Groups["reg"].Value}{m.Groups["num"].Value}.{swizzle[component]}", out HashSet<int> deps) ? deps : [];
+        }
+
+        private void SetDeps(string destination, Func<int, IEnumerable<int>> component)
+        {
+            Match d = Operand.Match(destination);
+            if (!d.Success || d.Groups["reg"].Value is not ("r" or "o"))
+                return;
+            string register = d.Groups["reg"].Value + d.Groups["num"].Value;
+            string mask = d.Groups["swz"].Success ? d.Groups["swz"].Value : "xyzw";
+            List<(string Key, HashSet<int> Deps)> deps = mask.Select(c => (Key: $"{register}.{c}", Deps: component("xyzw".IndexOf(c)).ToHashSet())).ToList();
+            foreach ((string key, HashSet<int> set) in deps)
+                _deps[key] = set;
         }
 
         // The texture channels a source operand's component carries.

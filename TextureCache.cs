@@ -60,6 +60,13 @@ public class TextureCache
     // (ShaderBaker), falling back to MaterialBaker's recipes and the plain diffuse.
     public bool BakeShaders { get; init; }
 
+    // The creator's heads: a shader-baked material also carries the shader its albedo was baked
+    // from, translated (key "unlit"), with every vector and scalar parameter as a uniform of its
+    // own ("tints": name -> uniform and value) and the textures it samples in CarriedTextures, so
+    // the game can bake the albedo again with other colors (CharacterTint). Normal and specular
+    // stay as baked.
+    public bool TranslateTints { get; init; }
+
     // The vertex factory those bakes run the shaders of: skinned for characters, local for
     // static props (PropExport).
     public string BakeVertexFactory { get; init; } = ShaderBaker.SkinnedVertexFactory;
@@ -194,7 +201,7 @@ public class TextureCache
         if (baseMaterial != null && baseMaterial.ObjectName.Instanced.StartsWith("Volumetric", StringComparison.OrdinalIgnoreCase))
         {
             string translated = CarriedTextures != null
-                ? AddTranslatedShader(builder, baseMaterial, material, textures, colors, scalars, alphas, ShaderTranslator.Policy.Unlit)
+                ? AddTranslatedShader(builder, baseMaterial, material, textures, colors, scalars, alphas, [ShaderTranslator.Policy.Unlit])
                 : "";
             _materials[key] = VolumetricMaterial(builder, colors, scalars, translated);
             return _materials[key];
@@ -254,6 +261,9 @@ public class TextureCache
                 }
                 recipe = "shader";
                 shaderNote = ", " + shaded.Note;
+                if (TranslateTints && CarriedTextures != null && shaded.BaseMaterial != null)
+                    shaderNote += AddTranslatedShader(builder, shaded.BaseMaterial, material, textures, colors, scalars, alphas,
+                        [ShaderTranslator.Policy.Unlit], shaded);
             }
             else
                 shaderNote = $", shader not baked ({failure})";
@@ -714,20 +724,24 @@ public class TextureCache
     //             Godot shading language over TIME, which the loader uses instead
     // Lit materials translate their two lightmap policies, unlit ones the unlit policy. The
     // extras join any the material already has. Returns a note for the export log.
+    // bake: a character's shader bake (TranslateTints), whose map, base pass, and slot textures
+    // the translation then takes as they are, so the game's bake reads what ShaderBaker read, and
+    // whose parameters all become uniforms.
     private string AddTranslatedShader(MaterialBuilder builder, ExportEntry baseMaterial, ExportEntry material, Dictionary<string, ExportEntry> textures,
-        Dictionary<string, Vector3> colors, Dictionary<string, float> scalars, Dictionary<string, float> alphas, params ShaderTranslator.Policy[] policies)
+        Dictionary<string, Vector3> colors, Dictionary<string, float> scalars, Dictionary<string, float> alphas, ShaderTranslator.Policy[] policies,
+        ShaderBaker.Result bake = null)
     {
-        ShaderCache cache = SharedShaders ? ShaderAnalysis.CacheWithShared(_pcc) : ShaderAnalysis.CacheOf(_pcc);
+        ShaderCache cache = bake != null ? null : SharedShaders ? ShaderAnalysis.CacheWithShared(_pcc) : ShaderAnalysis.CacheOf(_pcc);
         string staticNote = null;
         Defaults defaults = null;
-        MaterialShaderMap map = null;
+        MaterialShaderMap map = bake?.Map;
         if (cache != null)
         {
             map = ShaderAnalysis.ShaderMapOf(cache, material, baseMaterial, out int[] indices, out IMEPackage package, out staticNote);
             defaults = new Defaults(indices, package);
         }
         // A shared package's material isn't in the level's own cache (ShaderAnalysis.RefCacheOf).
-        if (map == null && SharedShaders && ShaderAnalysis.RefCacheOf(_pcc) is ShaderCache shared && shared != cache)
+        if (map == null && bake == null && SharedShaders && ShaderAnalysis.RefCacheOf(_pcc) is ShaderCache shared && shared != cache)
         {
             cache = shared;
             map = ShaderAnalysis.ShaderMapOf(cache, material, baseMaterial, out int[] indices, out IMEPackage package, out staticNote);
@@ -739,7 +753,8 @@ public class TextureCache
         Dictionary<int, ExportEntry> slotTextures = new Dictionary<int, ExportEntry>();
         ExportEntry Slot(int slot) =>
             slotTextures.TryGetValue(slot, out ExportEntry t) ? t
-            : slotTextures[slot] = slot < (map.Uniform2DTextureExpressions?.Length ?? 0) ? TextureFor(map.Uniform2DTextureExpressions[slot], baseMaterial, textures, defaults) : null;
+            : slotTextures[slot] = bake != null ? bake.Slots?.GetValueOrDefault(slot)
+            : slot < (map.Uniform2DTextureExpressions?.Length ?? 0) ? TextureFor(map.Uniform2DTextureExpressions[slot], baseMaterial, textures, defaults) : null;
         Dictionary<int, ExportEntry> cubeTextures = new Dictionary<int, ExportEntry>();
         ExportEntry Cube(int slot) =>
             cubeTextures.TryGetValue(slot, out ExportEntry t) ? t
@@ -768,12 +783,15 @@ public class TextureCache
         foreach (ShaderTranslator.Policy policy in policies)
         {
             string type = ShaderTranslator.ShaderType(policy);
-            ShaderReference reference = map.MeshShaderMaps
+            string key = ShaderTranslator.Key(policy);
+            // A bake's own base pass, else the map's shader of that type.
+            string asm = bake != null && policy == ShaderTranslator.Policy.Unlit ? bake.Asm : null;
+            ShaderReference reference = asm != null || bake != null ? null : map.MeshShaderMaps
                 .Where(m => m.VertexFactoryType.Instanced == VertexFactory)
                 .SelectMany(m => m.Shaders)
                 .FirstOrDefault(s => s.Key.Instanced == type).Value;
-            string key = ShaderTranslator.Key(policy);
-            if (reference == null || !cache.Shaders.TryGetValue(reference.Id, out Shader shader))
+            Shader shader = null;
+            if (asm == null && (reference == null || !cache.Shaders.TryGetValue(reference.Id, out shader)))
             {
                 // A lit material's unlit translation is only for particles, and its light
                 // environment one only for meshes ME1 didn't lightmap; most have neither. Only
@@ -784,7 +802,7 @@ public class TextureCache
                     notes.Add($"{key}: no shader");
                 continue;
             }
-            string asm = ShaderAnalysis.Disassemble(shader.ShaderByteCode);
+            asm ??= ShaderAnalysis.Disassemble(shader.ShaderByteCode);
             string failure = "no disassembly";
             ShaderTranslator.Translation translation = asm != null
                 ? ShaderTranslator.Translate(asm, policy, SlotInfo, slot => CubeInfo(Cube(slot)), out failure)
@@ -795,7 +813,8 @@ public class TextureCache
                 continue;
             }
             extras[key] = new JsonObject { ["uniforms"] = translation.Uniforms, ["code"] = translation.Code };
-            used.Textures.UnionWith(translation.Textures);
+            // A bake carries only what its color reads (not the normal maps).
+            used.Textures.UnionWith(bake != null ? translation.ColorTextures : translation.Textures);
             used.Cubes.UnionWith(translation.Cubes);
             used.Vectors.UnionWith(translation.Vectors);
             used.Scalars.UnionWith(translation.Scalars);
@@ -836,6 +855,22 @@ public class TextureCache
         // Values at time 0, and the GLSL of those that change.
         JsonObject animated = new JsonObject();
         bool frozen = false;
+        // A bake's parameters, each as a uniform of its own (tint_<name>), with its value here.
+        JsonObject tints = new JsonObject();
+        Dictionary<string, string> tintUniforms = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string Live(string parameter)
+        {
+            if (bake == null || parameter is "SelectionColor" or "MeshEmitterVertexColor")
+                return null;
+            if (tintUniforms.TryGetValue(parameter, out string uniform))
+                return uniform;
+            // Godot identifiers: letters, digits, and single underscores (GLSL reserves "__").
+            uniform = "tint_" + Regex.Replace(Regex.Replace(parameter, "[^A-Za-z0-9]", "_"), "_+", "_").Trim('_');
+            while (tintUniforms.ContainsValue(uniform))
+                uniform += "x";
+            tintUniforms[parameter] = uniform;
+            return uniform;
+        }
         void Uniform(string name, MaterialUniformExpression[] expressions, int slot, bool vector)
         {
             MaterialUniformExpression expression = slot < (expressions?.Length ?? 0) ? expressions[slot] : null;
@@ -856,7 +891,7 @@ public class TextureCache
                 return;
             }
             bool varies = false;
-            double[] value = expression != null ? ShaderAnalysis.Evaluate(expression, Parameter, ref varies) : null;
+            double[] value = expression != null ? ShaderAnalysis.Evaluate(expression, Parameter, ref varies, Live) : null;
             if (value == null && expression != null)
                 notes.Add($"{name} unknown ({expression.GetType().Name}, 0)");
             value ??= [0, 0, 0, 0];
@@ -867,7 +902,7 @@ public class TextureCache
                 parameters[name] = value[0];
             if (!varies)
                 return;
-            string[] glsl = ShaderAnalysis.Glsl(expression, Parameter);
+            string[] glsl = ShaderAnalysis.Glsl(expression, Parameter, Live);
             if (glsl == null)
                 frozen = true;
             else
@@ -877,10 +912,43 @@ public class TextureCache
             Uniform($"pixel_vector_{slot}", map.UniformPixelVectorExpressions, slot, true);
         foreach (int slot in used.Scalars)
             Uniform($"pixel_scalar_{slot}", map.UniformPixelScalarExpressions, slot, false);
+        // Each live parameter's uniform and value as the material sets it (its default when it
+        // doesn't): a vector's four components, or a scalar.
+        foreach ((string parameter, string uniform) in tintUniforms.OrderBy(kv => kv.Value, StringComparer.Ordinal))
+        {
+            double[] value = Parameter(parameter) ?? ParameterDefault(map, parameter);
+            tints[parameter] = new JsonObject
+            {
+                ["uniform"] = uniform,
+                ["value"] = value == null ? null : value.Length == 1 ? value[0]
+                    : new JsonArray(Enumerable.Range(0, 4).Select(i => (JsonNode)value[Math.Min(i, value.Length - 1)]).ToArray()),
+            };
+        }
+        if (tints.Count > 0)
+        {
+            extras["tints"] = tints;
+            notes.Add($"{tints.Count} tints");
+        }
+        if (bake != null)
+        {
+            extras["bake_size"] = new JsonArray(bake.Width, bake.Height);
+            // Which slots a texture parameter fills, so the game can swap one (a marking).
+            JsonObject slotNames = new JsonObject();
+            foreach (int slot in used.Textures)
+            {
+                if (slot < (map.Uniform2DTextureExpressions?.Length ?? 0)
+                    && map.Uniform2DTextureExpressions[slot] is MaterialUniformExpressionTextureParameter named)
+                    slotNames[$"texture_{slot}"] = named.ParameterName.Instanced;
+            }
+            if (slotNames.Count > 0)
+                extras["texture_parameters"] = slotNames;
+        }
         if (animated.Count > 0)
         {
             extras["animated"] = animated;
-            notes.Add($"{animated.Count} animated");
+            int timed = animated.Count(kv => kv.Value?.ToString().Contains("TIME") == true);
+            if (timed > 0)
+                notes.Add($"{timed} animated");
         }
         if (frozen)
             notes.Add("some animation ignored");
@@ -912,6 +980,30 @@ public class TextureCache
         return $", translated ({string.Join(", ", translatedKeys)}"
             + (used.Cubes.Count > 0 ? $", {used.Cubes.Count} cubemap(s)" : "")
             + (notes.Count > 0 ? "; " + string.Join("; ", notes) : "") + ")";
+    }
+
+    // A parameter's default in a shader map's uniform expressions (the first expression naming
+    // it), or null when none does.
+    private static double[] ParameterDefault(MaterialShaderMap map, string parameter)
+    {
+        double[] Find(MaterialUniformExpression expression) => expression switch
+        {
+            MaterialUniformExpressionVectorParameter v when v.ParameterName.Instanced == parameter =>
+                [v.DefaultValue.R, v.DefaultValue.G, v.DefaultValue.B, v.DefaultValue.A],
+            MaterialUniformExpressionScalarParameter f when f.ParameterName.Instanced == parameter => [f.DefaultValue],
+            MaterialUniformExpressionAppendVector append => Find(append.A) ?? Find(append.B),
+            MaterialUniformExpressionFoldedMath math => Find(math.A) ?? Find(math.B),
+            MaterialUniformExpressionClamp clamp => Find(clamp.Input) ?? Find(clamp.Min) ?? Find(clamp.Max),
+            MaterialUniformExpressionSine sine => Find(sine.X),
+            MaterialUniformExpressionUnaryOp unary => Find(unary.X),
+            _ => null,
+        };
+        foreach (MaterialUniformExpression expression in (map.UniformPixelVectorExpressions ?? []).Concat(map.UniformPixelScalarExpressions ?? []))
+        {
+            if (expression != null && Find(expression) is double[] value)
+                return value;
+        }
+        return null;
     }
 
     // A TextureFlipBook's current frame offset as GLSL over TIME, as UE3's UTextureFlipBook

@@ -211,7 +211,7 @@ public static class MaterialBaker
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Pixels>> DecodedTextures = new();
 
     private static Pixels Cached(ExportEntry texture) =>
-        DecodedTextures.GetOrAdd(texture.InstancedFullPath, _ => new Lazy<Pixels>(() => Pixels.Load(texture))).Value;
+        DecodedTextures.GetOrAdd(ShaderBaker.TextureKey(texture), _ => new Lazy<Pixels>(() => Pixels.Load(texture))).Value;
 
     public static void ForgetDecoded() => DecodedTextures.Clear();
 

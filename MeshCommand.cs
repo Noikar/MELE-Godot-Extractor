@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
@@ -8,6 +9,7 @@ using BoneOffset = LegendaryExplorerCore.Unreal.Classes.BoneOffset;
 using SharpGLTF.Geometry;
 using SharpGLTF.Geometry.VertexTypes;
 using SharpGLTF.Materials;
+using SharpGLTF.Memory;
 using SharpGLTF.Scenes;
 
 namespace LexExport;
@@ -45,6 +47,11 @@ public static class MeshCommand
     // by slot ("-" keeps the head's own). "--clips-only" writes the skeleton and clips with no
     // meshes or materials (a species' clip library, which the creator's bodies and heads share):
     // a placeholder triangle stands in, since a skin needs a mesh to import as a Skeleton3D.
+    // "--tints" (the creator's heads) also carries each shader-baked material's shader,
+    // translated, with its parameters as uniforms and its textures under MaterialTextures, so the
+    // game can bake it again in other colors (TextureCache.TranslateTints, CharacterTint).
+    // "--shared-textures <folder>" (a path from the .glb's folder) writes those textures there
+    // instead, once each by content, for every head to share.
     public static int Run(string packagePath, string outPath, string[] args)
     {
         List<string> meshPaths = new List<string>();
@@ -60,6 +67,8 @@ public static class MeshCommand
         (string Path, string Package)? check = null;
         bool sounds = false;
         bool clipsOnly = false;
+        bool tints = false;
+        string sharedTextures = null;
         string vfx = null;
         int maxTexture = 0;
         for (int i = 0; i < args.Length; i++)
@@ -68,6 +77,10 @@ public static class MeshCommand
                 sounds = true;
             else if (args[i] == "--clips-only")
                 clipsOnly = true;
+            else if (args[i] == "--tints")
+                tints = true;
+            else if (args[i] == "--shared-textures" && i + 1 < args.Length)
+                sharedTextures = args[++i];
             else if (args[i] == "--max-texture" && i + 1 < args.Length)
                 maxTexture = int.Parse(args[++i]);
             else if (args[i] == "--vfx" && i + 1 < args.Length)
@@ -109,7 +122,11 @@ public static class MeshCommand
         using IMEPackage pcc = MEPackageHandler.OpenMEPackage(packagePath);
         MergedSkeleton skeleton = new MergedSkeleton();
         List<(string Name, SkeletalMesh Mesh)> parts = new List<(string Name, SkeletalMesh Mesh)>();
-        TextureCache textures = new TextureCache(pcc, hidden) { BakeShaders = true, ResolveImports = true, MaxTextureSize = maxTexture };
+        TextureCache textures = new TextureCache(pcc, hidden)
+        {
+            BakeShaders = true, ResolveImports = true, MaxTextureSize = maxTexture,
+            TranslateTints = tints, CarriedTextures = tints ? new Dictionary<string, MemoryImage?>() : null,
+        };
 
         for (int m = 0; m < meshPaths.Count; m++)
         {
@@ -226,7 +243,7 @@ public static class MeshCommand
                 extras["weapon_vfx"] = WeaponVfx.Export(pcc, vfx, outDir);
             if (extras.Count > 0)
                 armature.Extras = extras;
-            return Write(outPath, skeleton, clipsOnly ? [] : parts, armature, joints, textures);
+            return Write(outPath, skeleton, clipsOnly ? [] : parts, armature, joints, textures, sharedTextures);
         }
         finally
         {
@@ -256,8 +273,37 @@ public static class MeshCommand
         return export;
     }
 
+    // Writes each carried texture once into the shared folder (a path from the .glb's folder),
+    // named by its content's hash, so heads of one base head share its raw textures, and returns
+    // the node that lists them: a "Carried" root whose extras' "tint_textures" maps each
+    // texture's key (as the materials' parameters name it) to its file, relative to the .glb.
+    private static NodeBuilder SharedTextures(string outPath, string sharedFolder, Dictionary<string, MemoryImage?> carried)
+    {
+        string outDir = Path.GetDirectoryName(Path.GetFullPath(outPath))!;
+        string folder = Path.GetFullPath(Path.Combine(outDir, sharedFolder));
+        Directory.CreateDirectory(folder);
+        JsonObject files = new JsonObject();
+        int written = 0;
+        foreach ((string key, MemoryImage? image) in carried.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!image.HasValue)
+                continue;
+            byte[] data = image.Value.Content.ToArray();
+            string name = Convert.ToHexString(SHA256.HashData(data))[..16].ToLowerInvariant() + ".dds";
+            string path = Path.Combine(folder, name);
+            if (!File.Exists(path))
+            {
+                OutputFiles.WriteAllBytes(path, data);
+                written++;
+            }
+            files[key] = Path.GetRelativePath(outDir, path).Replace('\\', '/');
+        }
+        Console.WriteLine($"Material textures: {files.Count} shared ({written} new) in {folder}.");
+        return new NodeBuilder("Carried") { Extras = new JsonObject { ["tint_textures"] = files } };
+    }
+
     private static int Write(string outPath, MergedSkeleton skeleton, List<(string Name, SkeletalMesh Mesh)> parts,
-        NodeBuilder armature, NodeBuilder[] joints, TextureCache textures)
+        NodeBuilder armature, NodeBuilder[] joints, TextureCache textures, string sharedTextures = null)
     {
         SceneBuilder scene = new SceneBuilder();
         scene.AddNode(armature);
@@ -267,6 +313,15 @@ public static class MeshCommand
         // No meshes (--clips-only): the skin still needs one to import as a Skeleton3D.
         if (parts.Count == 0)
             scene.AddSkinnedMesh(LevelBuilder.SkeletonPlaceholder("Clips"), Matrix4x4.Identity, joints);
+        // The translated shaders' textures (--tints), on a root of their own beside the armature:
+        // as files shared with other heads (--shared-textures), else carried in this one.
+        if (textures.CarriedTextures is { Count: > 0 } carried)
+        {
+            if (sharedTextures != null)
+                scene.AddNode(SharedTextures(outPath, sharedTextures, carried));
+            else
+                LevelBuilder.AddMaterialTextures(scene, new NodeBuilder("Carried"), carried);
+        }
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath))!);
         SharpGLTF.Schema2.ModelRoot model = scene.ToGltf2(Program.GltfSettings);
