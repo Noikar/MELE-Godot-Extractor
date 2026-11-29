@@ -14,6 +14,8 @@ namespace LexExport;
 //
 //   characters  -> <out>/<entry.out>               (MeshCommand, the entry's args)
 //   weapons     -> <out>/<entry.out>               (MeshCommand, the entry's args)
+//   parts       -> <out>/<entry.out>               (MeshCommand: the creator's clip libraries,
+//                                                   bodies, and heads; make_parts.py writes it)
 //   levels      -> <out>/<id>.glb                   (LevelCommand, the entry's packages)
 //                  <out>/<id>.looks.json            (its NPCs' looks: a looks manifest)
 //                  <out>/<musicid>.ogg, music.json  (MusicCommand, the entry's music)
@@ -33,6 +35,7 @@ public static class ManifestCommand
     // The kinds, as each manifest's list is named (and the game's ExtractedAssets kinds).
     public const string Characters = "characters";
     public const string Weapons = "weapons";
+    public const string Parts = "parts";
     public const string Levels = "levels";
     public const string Looks = "looks";
     public const string Powers = "powers";
@@ -43,7 +46,7 @@ public static class ManifestCommand
     // What a level's export writes beside its .glb: its NPCs' looks manifest.
     public const string LooksSuffix = ".looks.json";
 
-    private static readonly string[] Kinds = [Levels, Weapons, Looks, Powers, Canon, Props, Glyphs, Characters];
+    private static readonly string[] Kinds = [Levels, Weapons, Looks, Powers, Canon, Props, Glyphs, Parts, Characters];
 
     public static int Run(string manifestPath, string outDir, string[] options)
     {
@@ -111,7 +114,7 @@ public static class ManifestCommand
         }
     }
 
-    // A character or weapon: one MeshCommand run with the entry's args.
+    // A character, weapon, or creator part: one MeshCommand run with the entry's args.
     private static void ExportModel(JsonElement entry, string outDir)
     {
         string package = Program.ResolvePackage(entry.GetProperty("package").GetString());

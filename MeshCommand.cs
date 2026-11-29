@@ -42,7 +42,9 @@ public static class MeshCommand
     // "--vfx <BioWeaponVFXAppearance>" adds a gun's effects (WeaponVfx). "--max-texture <px>" caps
     // every baked texture's size (the creator's head contact sheets bake at 256). "--morph-mat
     // <MaterialInstance|->,..." after a --morph puts the wearer's head instances on its head, slot
-    // by slot ("-" keeps the head's own).
+    // by slot ("-" keeps the head's own). "--clips-only" writes the skeleton and clips with no
+    // meshes or materials (a species' clip library, which the creator's bodies and heads share):
+    // a placeholder triangle stands in, since a skin needs a mesh to import as a Skeleton3D.
     public static int Run(string packagePath, string outPath, string[] args)
     {
         List<string> meshPaths = new List<string>();
@@ -57,12 +59,15 @@ public static class MeshCommand
         Dictionary<int, (string Pose, string Base)> additives = new Dictionary<int, (string Pose, string Base)>();
         (string Path, string Package)? check = null;
         bool sounds = false;
+        bool clipsOnly = false;
         string vfx = null;
         int maxTexture = 0;
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--sounds")
                 sounds = true;
+            else if (args[i] == "--clips-only")
+                clipsOnly = true;
             else if (args[i] == "--max-texture" && i + 1 < args.Length)
                 maxTexture = int.Parse(args[++i]);
             else if (args[i] == "--vfx" && i + 1 < args.Length)
@@ -221,7 +226,7 @@ public static class MeshCommand
                 extras["weapon_vfx"] = WeaponVfx.Export(pcc, vfx, outDir);
             if (extras.Count > 0)
                 armature.Extras = extras;
-            return Write(outPath, skeleton, parts, armature, joints, textures);
+            return Write(outPath, skeleton, clipsOnly ? [] : parts, armature, joints, textures);
         }
         finally
         {
@@ -259,6 +264,9 @@ public static class MeshCommand
 
         foreach ((string name, SkeletalMesh mesh) in parts)
             scene.AddSkinnedMesh(BuildMesh(name, mesh, skeleton, textures), Matrix4x4.Identity, joints);
+        // No meshes (--clips-only): the skin still needs one to import as a Skeleton3D.
+        if (parts.Count == 0)
+            scene.AddSkinnedMesh(LevelBuilder.SkeletonPlaceholder("Clips"), Matrix4x4.Identity, joints);
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath))!);
         SharpGLTF.Schema2.ModelRoot model = scene.ToGltf2(Program.GltfSettings);

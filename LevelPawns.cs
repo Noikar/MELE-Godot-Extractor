@@ -346,7 +346,7 @@ public partial class LevelBuilder
     // One 1 mm triangle skinned to the root bone: a skin needs a mesh, and without one the
     // importer builds the joints as plain nodes instead of a Skeleton3D. (SharpGLTF drops
     // degenerate triangles, so it can't be a point.)
-    private static IMeshBuilder<MaterialBuilder> SkeletonPlaceholder(string name)
+    internal static IMeshBuilder<MaterialBuilder> SkeletonPlaceholder(string name)
     {
         MeshBuilder<VertexPosition, VertexEmpty, VertexJoints4> mesh = new MeshBuilder<VertexPosition, VertexEmpty, VertexJoints4>($"{name}_Skeleton");
         VertexBuilder<VertexPosition, VertexEmpty, VertexJoints4> Corner(float x, float z) =>

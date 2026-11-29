@@ -63,6 +63,8 @@ public static class ExtractQueue
         ManifestCommand.Characters => (4, 1, 1.5),
         ManifestCommand.Looks => (2, 2, 0.75),
         ManifestCommand.Weapons => (4, 3, 1.5),
+        // Mostly heads: one 1024 px skin bake each, a third of a character's work.
+        ManifestCommand.Parts => (2, 3, 0.75),
         ManifestCommand.Powers => (1, 4, 0.5),
         ManifestCommand.Props => (1, 5, 0.5),
         ManifestCommand.Canon => (1, 6, 0.25),
