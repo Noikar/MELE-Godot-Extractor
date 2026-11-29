@@ -99,6 +99,12 @@ def main() -> None:
                       "args": args + ["--max-texture", HEAD_TEXTURE, "--tints", "--shared-textures", SHARED_TEXTURES]})
         heads += 1
 
+    # Humans: ME1's own creator (chunk 6), one entry that writes both base heads with their
+    # morph targets, every hair, the tables (creator/human.json), and the textures they name
+    # (LexExport CreatorCommand).
+    parts.append({"id": "creator_human", "part": "creator", "species": "human", "label": "human creator",
+                  "package": "ME1/BIOG_2DA_CharacterCreation_X.pcc", "out": "creator/human.json"})
+
     with open("parts.json", "w", encoding="utf-8", newline="\n") as out:
         out.write('{\n "version": %d,\n "parts": [\n' % VERSION)
         out.write(",\n".join("  " + json.dumps(p) for p in parts))

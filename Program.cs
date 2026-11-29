@@ -120,6 +120,7 @@ public static class Program
                 "vfx" when args.Length >= 3 => VfxCommand.Run(args[1], args[2]),
                 "shaders" when args.Length >= 3 => ShadersCommand.Run(args[1], args[2..]),
                 "2da" when args.Length >= 3 => TableCommand.Run(args[1], args[2]),
+                "creator" when args.Length >= 2 => CreatorCommand.Run(args[1..]),
                 "conversation" when args.Length >= 3 => ConversationCommand.Run(args[1], args[2]),
                 "isb" when args.Length >= 2 => IsbCommand.Run(args[1], args.Length >= 3 && args[2] != "-" ? args[2] : null,
                     args.Length >= 4 ? args[3] : null),
@@ -162,6 +163,8 @@ public static class Program
                   --mat <MaterialInstance>,... after a mesh swaps its materials (color variant).
                   --morph <BioMorphFace> adds a morph head, its hair, and the character's
                   appearance overrides. --hide <name> drops sections whose material matches.
+                  --morph-targets <MorphTargetSet> after a mesh carries the set's targets as glTF
+                  morph targets, with their face-bone offsets in the Armature's extras.
 
               level <out.glb> <package.pcc>... [--max-texture <px>] [--markers <package.pcc> <tags>]
                   Exports the static world of the packages (a level's sublevels; wildcards
@@ -235,6 +238,12 @@ public static class Program
 
               2da <package.pcc> <export path>
                   Prints a Bio2DA table as tab-separated rows.
+
+              creator export <parts folder>
+                  ME1's human creator: both base heads with their morph targets, every hair,
+                  the textures its tables name, and creator/human.json (CreatorCommand).
+              creator check-save <head.json> <male|female>
+                  Rebuilds a saved LE1 head from its features and prints how far it lands.
 
               isb <bank.isb> [out folder|-] [filter]
                   Lists an ISACT bank's samples (by indx), and with a folder, extracts them.

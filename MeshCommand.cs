@@ -56,6 +56,8 @@ public static class MeshCommand
     {
         List<string> meshPaths = new List<string>();
         Dictionary<int, string[]> materialSwaps = new Dictionary<int, string[]>();
+        // Per mesh index: the MorphTargetSet whose targets it carries as glTF morph targets.
+        Dictionary<int, string> morphSets = new Dictionary<int, string>();
         List<string> morphs = new List<string>();
         // Per --morph index: the wearer's head instances, by slot ("-" keeps the head's own).
         Dictionary<int, string[]> morphSwaps = new Dictionary<int, string[]>();
@@ -102,6 +104,8 @@ public static class MeshCommand
             }
             else if (args[i] == "--mat" && i + 1 < args.Length && meshPaths.Count > 0)
                 materialSwaps[meshPaths.Count - 1] = args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            else if (args[i] == "--morph-targets" && i + 1 < args.Length && meshPaths.Count > 0)
+                morphSets[meshPaths.Count - 1] = args[++i];
             else if (args[i] == "--morph" && i + 1 < args.Length)
                 morphs.Add(args[++i]);
             else if (args[i] == "--morph-mat" && i + 1 < args.Length && morphs.Count > 0)
@@ -128,6 +132,8 @@ public static class MeshCommand
             TranslateTints = tints, CarriedTextures = tints ? new Dictionary<string, MemoryImage?>() : null,
         };
 
+        // Each part's morph targets (--morph-targets), by part name.
+        Dictionary<string, List<(string Name, MorphTarget Target)>> partTargets = new Dictionary<string, List<(string Name, MorphTarget Target)>>();
         for (int m = 0; m < meshPaths.Count; m++)
         {
             ExportEntry export = FindExport(pcc, meshPaths[m], "SkeletalMesh");
@@ -138,6 +144,8 @@ public static class MeshCommand
                     mesh.Materials[s] = FindExport(pcc, swaps[s], null).UIndex;
             }
             parts.Add((export.ObjectName.Instanced, mesh));
+            if (morphSets.TryGetValue(m, out string setPath))
+                partTargets[export.ObjectName.Instanced] = MorphTargets(pcc, setPath, mesh);
         }
 
         List<BoneOffset> faceBones = new List<BoneOffset>();
@@ -241,9 +249,11 @@ public static class MeshCommand
                 extras["clip_sounds"] = clipSounds;
             if (vfx != null)
                 extras["weapon_vfx"] = WeaponVfx.Export(pcc, vfx, outDir);
+            if (partTargets.Count > 0)
+                extras["morph_bones"] = MorphBones(partTargets.Values.SelectMany(t => t));
             if (extras.Count > 0)
                 armature.Extras = extras;
-            return Write(outPath, skeleton, clipsOnly ? [] : parts, armature, joints, textures, sharedTextures);
+            return Write(outPath, skeleton, clipsOnly ? [] : parts, armature, joints, textures, sharedTextures, partTargets);
         }
         finally
         {
@@ -303,13 +313,14 @@ public static class MeshCommand
     }
 
     private static int Write(string outPath, MergedSkeleton skeleton, List<(string Name, SkeletalMesh Mesh)> parts,
-        NodeBuilder armature, NodeBuilder[] joints, TextureCache textures, string sharedTextures = null)
+        NodeBuilder armature, NodeBuilder[] joints, TextureCache textures, string sharedTextures = null,
+        Dictionary<string, List<(string Name, MorphTarget Target)>> partTargets = null)
     {
         SceneBuilder scene = new SceneBuilder();
         scene.AddNode(armature);
 
         foreach ((string name, SkeletalMesh mesh) in parts)
-            scene.AddSkinnedMesh(BuildMesh(name, mesh, skeleton, textures), Matrix4x4.Identity, joints);
+            scene.AddSkinnedMesh(BuildMesh(name, mesh, skeleton, textures, partTargets?.GetValueOrDefault(name)), Matrix4x4.Identity, joints);
         // No meshes (--clips-only): the skin still needs one to import as a Skeleton3D.
         if (parts.Count == 0)
             scene.AddSkinnedMesh(LevelBuilder.SkeletonPlaceholder("Clips"), Matrix4x4.Identity, joints);
@@ -325,13 +336,23 @@ public static class MeshCommand
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath))!);
         SharpGLTF.Schema2.ModelRoot model = scene.ToGltf2(Program.GltfSettings);
+        // Morph targets' names, where Godot reads them (its blend shapes' names).
+        foreach ((string name, List<(string Name, MorphTarget Target)> targets) in partTargets ?? [])
+        {
+            foreach (SharpGLTF.Schema2.Mesh mesh in model.LogicalMeshes.Where(m => m.Name == name))
+            {
+                mesh.Extras = new JsonObject { ["targetNames"] = new JsonArray(targets.Select(t => (JsonNode)t.Name).ToArray()) };
+                PadMorphTargets(model, mesh, targets.Count);
+            }
+        }
         string dds = DdsTextures.Convert(model);
         OutputFiles.Write(outPath, temporary => model.SaveGLB(temporary, Program.GlbSettings));
         Console.WriteLine($"Wrote {outPath} ({skeleton.Bones.Count} bones; {dds}).");
         return 0;
     }
 
-    internal static IMeshBuilder<MaterialBuilder> BuildMesh(string name, SkeletalMesh mesh, MergedSkeleton skeleton, TextureCache textures)
+    internal static IMeshBuilder<MaterialBuilder> BuildMesh(string name, SkeletalMesh mesh, MergedSkeleton skeleton, TextureCache textures,
+        List<(string Name, MorphTarget Target)> morphTargets = null)
     {
         StaticLODModel lod = mesh.LODModels[0];
         GPUSkinVertex[] verts = lod.VertexBufferGPUSkin.VertexData;
@@ -400,7 +421,104 @@ public static class MeshCommand
                     primitive.AddTriangle(a, b, c);
             }
         }
+        if (morphTargets != null)
+            AddMorphTargets(builder, morphTargets, vertexCache);
         return builder;
+    }
+
+    // The targets as glTF morph targets, in order: each moved vertex's position and normal (the
+    // game adds weight x delta to both, and the normal is normalized again). Vertices are found
+    // by their geometry, which every copy of an ME vertex in the mesh shares.
+    private static void AddMorphTargets(MeshBuilder<VertexPositionNormalTangent, VertexTexture1, VertexJoints4> builder,
+        List<(string Name, MorphTarget Target)> targets, VERTEX[] vertexCache)
+    {
+        int moved = 0;
+        for (int t = 0; t < targets.Count; t++)
+        {
+            IMorphTargetBuilder morph = builder.UseMorphTarget(t);
+            foreach (MorphTarget.MorphVertex mv in targets[t].Target.MorphLODModels[0].Vertices)
+            {
+                if (mv.SourceIdx >= vertexCache.Length)
+                    continue;
+                VertexPositionNormalTangent geometry = vertexCache[mv.SourceIdx].Geometry;
+                Vector3 normalDelta = UnrealSpace.Direction(Unpack(mv.TangentZDelta));
+                // A packed zero is 127 or 128: half a step either way, not a change.
+                normalDelta = new Vector3(Quiet(normalDelta.X), Quiet(normalDelta.Y), Quiet(normalDelta.Z));
+                VertexPositionNormalTangent morphed = new VertexPositionNormalTangent(
+                    geometry.Position + UnrealSpace.Position(mv.PositionDelta),
+                    SafeNormalize(geometry.Normal + normalDelta), geometry.Tangent);
+                morph.SetVertex(geometry, morphed);
+                moved++;
+            }
+        }
+        Console.WriteLine($"  {targets.Count} morph targets ({moved} vertex moves).");
+    }
+
+    // SharpGLTF writes a primitive's targets only up to the last one that moves any of its
+    // vertices, and Godot drops a surface with fewer targets than its mesh: every primitive gets
+    // the rest as zero targets.
+    private static void PadMorphTargets(SharpGLTF.Schema2.ModelRoot model, SharpGLTF.Schema2.Mesh mesh, int count)
+    {
+        foreach (SharpGLTF.Schema2.MeshPrimitive primitive in mesh.Primitives)
+        {
+            int vertices = primitive.GetVertexAccessor("POSITION").Count;
+            for (int t = primitive.MorphTargetsCount; t < count; t++)
+            {
+                Dictionary<string, SharpGLTF.Schema2.Accessor> zero = new Dictionary<string, SharpGLTF.Schema2.Accessor>();
+                foreach (string attribute in new[] { "POSITION", "NORMAL" })
+                {
+                    SharpGLTF.Schema2.BufferView view = model.UseBufferView(new byte[vertices * 12]);
+                    SharpGLTF.Schema2.Accessor accessor = model.CreateAccessor();
+                    accessor.SetVertexData(view, 0, vertices, SharpGLTF.Schema2.DimensionType.VEC3, SharpGLTF.Schema2.EncodingType.FLOAT, false);
+                    zero[attribute] = accessor;
+                }
+                primitive.SetMorphTargetAccessors(t, zero);
+            }
+        }
+    }
+
+    private static float Quiet(float delta) => MathF.Abs(delta) < 0.005f ? 0f : delta;
+
+    // Every target of a MorphTargetSet that fits the mesh (same LOD 0 vertex count), in the
+    // set's order.
+    private static List<(string Name, MorphTarget Target)> MorphTargets(IMEPackage pcc, string setPath, SkeletalMesh mesh)
+    {
+        ExportEntry set = FindExport(pcc, setPath, "MorphTargetSet");
+        int vertexCount = mesh.LODModels[0].VertexBufferGPUSkin.VertexData.Length;
+        List<(string Name, MorphTarget Target)> targets = new List<(string Name, MorphTarget Target)>();
+        foreach (ObjectProperty target in set.GetProperties().GetProp<ArrayProperty<ObjectProperty>>("Targets"))
+        {
+            if (!pcc.TryGetUExport(target.Value, out ExportEntry export))
+                continue;
+            MorphTarget morph = ObjectBinary.From<MorphTarget>(export);
+            if (morph.MorphLODModels.Length == 0 || morph.MorphLODModels[0].NumBaseMeshVerts != vertexCount)
+            {
+                Console.WriteLine($"  morph target {export.ObjectName.Instanced} skipped: it doesn't fit the mesh.");
+                continue;
+            }
+            targets.Add((export.ObjectName.Instanced, morph));
+        }
+        return targets;
+    }
+
+    // Each target's face-bone offsets, as glTF local translations: target -> bone -> [x, y, z].
+    // ME1 adds weight x offset to the bone's local position (MorphFace.cs).
+    private static JsonObject MorphBones(IEnumerable<(string Name, MorphTarget Target)> targets)
+    {
+        JsonObject result = new JsonObject();
+        foreach ((string name, MorphTarget target) in targets)
+        {
+            if (target.BoneOffsets is not { Length: > 0 } offsets || result.ContainsKey(name))
+                continue;
+            JsonObject bones = new JsonObject();
+            foreach (MorphTarget.BoneOffset offset in offsets)
+            {
+                Vector3 at = UnrealSpace.Position(offset.Offset);
+                bones[offset.Bone.Instanced] = new JsonArray(at.X, at.Y, at.Z);
+            }
+            result[name] = bones;
+        }
+        return result;
     }
 
     // A section's triangle count. Some ME1 meshes (the hair HMF_HIR_Cte_MDL in the Wards' pawns)

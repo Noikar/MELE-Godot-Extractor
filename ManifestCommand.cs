@@ -117,6 +117,13 @@ public static class ManifestCommand
     // A character, weapon, or creator part: one MeshCommand run with the entry's args.
     private static void ExportModel(JsonElement entry, string outDir)
     {
+        // The human creator writes its heads, hair, and tables itself (CreatorCommand).
+        if (entry.TryGetProperty("part", out JsonElement part) && part.GetString() == "creator")
+        {
+            if (CreatorCommand.Export(outDir) != 0)
+                throw new InvalidOperationException("creator export returned an error");
+            return;
+        }
         string package = Program.ResolvePackage(entry.GetProperty("package").GetString());
         string outPath = Path.Combine(outDir, entry.GetProperty("out").GetString());
         string[] args = entry.GetProperty("args").EnumerateArray().Select(a => a.GetString()).ToArray();
