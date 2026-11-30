@@ -42,6 +42,22 @@ Not affiliated with or endorsed by EA, BioWare, or ME3Tweaks.
 Run the tool with no arguments for the full command reference. Package paths can be written
 `ME1/<file>.pcc` (or `ME2`, `ME3`), relative to the game root.
 
+## Layout
+
+- `Core/`: the entry point, the `manifest` and `extract` queue, and shared helpers (output files,
+  core limits, UE-to-glTF space, finding the game)
+- `Characters/`: skinned meshes, skeletons, animation clips, morph faces, the heads survey
+- `Levels/`: level export (geometry merging, lights, lightmaps, collision, pawns, movers, decals)
+- `Materials/`: material and shader baking, shader translation, textures and DDS
+- `Audio/`: ISACT music and banks, sounds, LE2/LE3 Wwise
+- `Vfx/`: particle systems and power and weapon effects
+- `Props/`: single static meshes as props
+- `Dialogue/`: conversations and ME1's talk files
+- `Inspect/`: the inspection commands
+- `Manifests/`: Mass Effect Zero's manifests (see [Manifests](#manifests))
+- `Scripts/`: build helpers (vgmstream, the Legendary Explorer source zip) and the character
+  creator's manifest generators
+
 ## Building
 
 You need:
@@ -63,7 +79,7 @@ LEX's DLLs from there, from next to its own executable (a published build), or f
 (the folder holding `Game\ME1`), or else take the first install `locate` finds; `locate` prints
 the installs it finds through Steam and the EA app.
 
-The first build needs an internet connection: `vgmstream.ps1` downloads a pinned
+The first build needs an internet connection: `Scripts/vgmstream.ps1` downloads a pinned
 [vgmstream](https://github.com/vgmstream/vgmstream) release (checked by its SHA-256 and cached
 in `obj/vgmstream/`) and puts `vgmstream-cli` in `vgmstream/` beside the build. The tool runs it
 as a separate program to decode LE2 and LE3's Wwise audio.
@@ -76,14 +92,14 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:LexDir="..." -o <o
 
 This produces a folder players can run without .NET or Legendary Explorer installed. It holds
 LEX's runtime DLLs, vgmstream, the GPL license, this tool's source, `THIRD-PARTY-NOTICES.txt`,
-and a zip of the Legendary Explorer source matching the shipped DLLs. `lex_source.ps1` fetches
+and a zip of the Legendary Explorer source matching the shipped DLLs. `Scripts/lex_source.ps1` fetches
 that zip from the release tag named by `LegendaryExplorerCore.dll`'s file version (it needs
 `git`), and it fails the publish if LEX has no such tag.
 
 ## Manifests
 
 A manifest is a list of entries for `manifest` to export. `characters.json`, `weapons.json`,
-`levels.json`, `powers.json`, `props.json`, and `glyphs.json` are Mass Effect Zero's own, kept as working examples:
+`levels.json`, `powers.json`, `props.json`, and `glyphs.json` in `Manifests/` are Mass Effect Zero's own, kept as working examples:
 
 - **Character and weapon entries** name a `package`, an `out` path, and the `args` passed to
   `mesh` (meshes, `--mat`, `--morph`, `--override`, `--anim <AnimSequence>=<Clip>[@other.pcc]`, ...).
@@ -102,7 +118,7 @@ A manifest is a list of entries for `manifest` to export. `characters.json`, `we
   as `<id>.png` at its stored size. `tint` is for the game (whether it recolors the icon).
 
 ```
-LexExport manifest characters.json "<game root>" "<out folder>" [--only <id>,...] [--lanes <n>] [--background]
+LexExport manifest Manifests/characters.json "<game root>" "<out folder>" [--only <id>,...] [--lanes <n>] [--background]
 ```
 
 The tool prints `PROGRESS <n>/<total> <name>` as each entry starts, `OK <id>` after each success,

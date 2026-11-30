@@ -15,9 +15,14 @@
 # Every head and body of a frame shares its bind pose (Neck and Head within 2 mm, no rotation
 # difference, across LE1-3; checked 2026-11-28), so any head goes on any body of its frame.
 #
-# Run from Tools/LexExport after a harvest (needs the gitignored heads.values.json):
-#   python make_parts.py
+# Run after a harvest (needs the gitignored Manifests/heads.values.json); reads and writes
+# Manifests/ from any folder:
+#   python Scripts/make_parts.py
 import json
+import os
+
+# The manifests this reads and writes.
+MANIFESTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Manifests")
 
 # Explorer's ME1 material id n is the _MAT_<n+1>a instance.
 FRAMES = {
@@ -66,6 +71,7 @@ def clip_args(entry: dict) -> list[str]:
 
 
 def main() -> None:
+    os.chdir(MANIFESTS_DIR)
     characters = {e["id"]: e for e in json.load(open("characters.json", encoding="utf-8"))["characters"]}
     harvest = json.load(open("heads.json", encoding="utf-8"))
     values = json.load(open("heads.values.json", encoding="utf-8"))["heads"]

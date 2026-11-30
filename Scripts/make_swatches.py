@@ -18,14 +18,17 @@
 #
 # Values are linear, as ME stores them. Numbers and our own ids only: no EA asset is copied.
 #
-# Run from Tools/LexExport after the heads are exported into the project's GameData/parts/:
-#   python make_swatches.py
+# Run after the heads are exported into the project's GameData/parts/; reads and writes
+# Manifests/ from any folder:
+#   python Scripts/make_swatches.py
 import json
 import math
 import os
 import struct
 
-PARTS_DIR = "../../GameData/parts"
+# The manifests this reads and writes, and the exported heads (relative to the manifests).
+MANIFESTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Manifests")
+PARTS_DIR = "../../../GameData/parts"
 PER_SLOT = 24
 # OKLab distance under which two swatches count as one (a just-visible difference is about 0.02).
 MERGE = 0.02
@@ -300,6 +303,7 @@ def drawn_layers(tints: dict, prefix: str) -> list[str]:
 # ---------------------------------------------------------------
 
 def main() -> None:
+    os.chdir(MANIFESTS_DIR)
     parts = json.load(open("parts.json", encoding="utf-8"))["parts"]
     harvest = json.load(open("heads.json", encoding="utf-8"))
     harvested = {h["id"]: h for h in harvest["heads"]}

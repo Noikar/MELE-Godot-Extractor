@@ -5,7 +5,7 @@
 # mpg123 (LGPL-2.1), and libvorbis, Speex, CELT, and others under their own permissive licenses,
 # all listed in THIRD-PARTY-NOTICES.txt. The release's own COPYING and README.md go along.
 #
-#   pwsh -NoProfile -File vgmstream.ps1 -OutDir <bin or publish folder>
+#   pwsh -NoProfile -File Scripts/vgmstream.ps1 -OutDir <bin or publish folder>
 
 param(
     [Parameter(Mandatory)] [string] $OutDir
@@ -18,7 +18,7 @@ $asset = 'vgmstream-win64.zip'
 $sha256 = '6C4A8A3813864FEFED081BBD337DBC0AD93BF88E0B92F5DB98D7AB258B22DC6C'
 $url = "https://github.com/vgmstream/vgmstream/releases/download/$tag/$asset"
 
-$cacheDir = Join-Path $PSScriptRoot 'obj\vgmstream'
+$cacheDir = Join-Path $PSScriptRoot '..\obj\vgmstream'
 $zip = Join-Path $cacheDir "vgmstream-$tag-win64.zip"
 $target = Join-Path $OutDir 'vgmstream'
 

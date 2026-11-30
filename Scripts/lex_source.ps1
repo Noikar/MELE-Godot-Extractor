@@ -10,7 +10,7 @@
 # repository is ~470 MB): LegendaryExplorerCore, TexConverter, LEX's license notices, and the
 # root files (LICENSE, README). The zip is cached per tag in obj/, so this runs once per LEX version.
 #
-#   pwsh -NoProfile -File lex_source.ps1 -LexDir <extracted LEX release> -OutDir <publish>\source
+#   pwsh -NoProfile -File Scripts/lex_source.ps1 -LexDir <extracted LEX release> -OutDir <publish>\source
 
 param(
     [Parameter(Mandatory)] [string] $LexDir,
@@ -26,7 +26,7 @@ if (-not $tag) { throw "lex_source: $coreDll has no file version." }
 
 $repo = 'https://github.com/ME3Tweaks/LegendaryExplorer.git'
 $zipName = "LegendaryExplorer-$tag-source.zip"
-$cacheDir = Join-Path $PSScriptRoot 'obj\lex-source'
+$cacheDir = Join-Path $PSScriptRoot '..\obj\lex-source'
 $cachedZip = Join-Path $cacheDir $zipName
 
 if (-not (Test-Path $cachedZip)) {
