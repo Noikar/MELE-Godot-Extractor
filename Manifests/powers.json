@@ -47,6 +47,33 @@
       }
     },
     {
+      "id": "marksman",
+      "label": "Marksman",
+      "note": "A buff with no clip or effect (ME3's Marksman has no cast animation). Its cast sound is ME1's omni-tool bloop, an ISACT SoundCue from snd_vfx.pcc.",
+      "package": "ME1/snd_vfx.pcc",
+      "sounds": {
+        "cast": "c_snd_omni_imp"
+      }
+    },
+    {
+      "id": "overkill",
+      "label": "Overkill",
+      "note": "As Marksman: ME1's omni-tool bloop (c_snd_omni_imp) when it goes on.",
+      "package": "ME1/snd_vfx.pcc",
+      "sounds": {
+        "cast": "c_snd_omni_imp"
+      }
+    },
+    {
+      "id": "storm",
+      "label": "Storm",
+      "note": "Ours. ME1's omni-tool adrenaline sound (c_snd_omni_adren_on, tec_heal.wav) when it goes on; its leg arcs are a shader (StormArcs).",
+      "package": "ME1/snd_vfx.pcc",
+      "sounds": {
+        "cast": "c_snd_omni_adren_on"
+      }
+    },
+    {
       "id": "omnitool",
       "label": "Omni-tool",
       "note": "Not a power: the omni-tool players use while their menu is open. ME3's left-arm hologram (OmniTool_LeftFull_VCFX_M: the arm and hand loops) and the sounds ME3's HMM_WI_OmniTool clips cue (AnimNotify_WwiseEvents: start and beeps on OmniEnter, end on OmniExit).",

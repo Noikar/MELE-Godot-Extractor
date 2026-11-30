@@ -136,6 +136,8 @@ public static class ManifestCommand
     // A power's sounds (Wwise): <out>/<id>/<sound>.wav and sounds.json, { <sound>: { "layers" } },
     // and its visual effects (PowerVfx): <out>/<id>/vfx.glb. A sound written "<event>@<package>"
     // comes from another package than the entry's (the omni-tool's start and end live apart).
+    // A sound from an ME1 package is an ISACT SoundCue instead (the buffs' omni-tool bloops,
+    // snd_vfx.pcc): SoundExport writes it as <cue>.ogg, one layer.
     private static void ExportPower(JsonElement entry, string id, string outDir)
     {
         string package = Program.ResolvePackage(entry.GetProperty("package").GetString());
@@ -145,12 +147,25 @@ public static class ManifestCommand
         {
             string[] parts = sound.Value.GetString().Split('@', 2);
             string from = parts.Length == 2 ? Program.ResolvePackage(parts[1]) : package;
-            sounds[sound.Name] = WwiseExport.Export(from, parts[0], folder, sound.Name);
+            sounds[sound.Name] = Program.GameRelative(from).StartsWith("ME1/", StringComparison.OrdinalIgnoreCase)
+                ? IsactPowerSound(from, parts[0], folder)
+                : WwiseExport.Export(from, parts[0], folder, sound.Name);
         }
         OutputFiles.Write(Path.Combine(folder, "sounds.json"), temporary =>
             File.WriteAllText(temporary, sounds.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
         if (entry.TryGetProperty("vfx", out JsonElement vfx))
             LevelBuilder.ExportPowerVfx(package, vfx, Path.Combine(folder, "vfx.glb"));
+    }
+
+    // An ME1 SoundCue (by its path in the package) as a power sound's one layer.
+    private static JsonObject IsactPowerSound(string packagePath, string cuePath, string folder)
+    {
+        LegendaryExplorerCore.Packages.IMEPackage pcc = EntryScope.OpenShared(packagePath)
+            ?? throw new FileNotFoundException($"{Path.GetFileName(packagePath)} is missing from the install.");
+        LegendaryExplorerCore.Packages.ExportEntry cue = pcc.Exports.FirstOrDefault(e => e.ClassName == "SoundCue"
+            && e.InstancedFullPath.Equals(cuePath, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidDataException($"no SoundCue {cuePath} in {Path.GetFileName(packagePath)}");
+        return new JsonObject { ["layers"] = new JsonArray(SoundExport.Export(pcc, cue, folder)) };
     }
 
     // A set of button glyphs from one package: each of the entry's "glyphs" ({ <id>: <Texture2D
