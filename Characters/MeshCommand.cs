@@ -54,7 +54,8 @@ public static class MeshCommand
     // instead, once each by content, for every head to share. "--vertex-ids" (the creator's
     // heads) gives each --morph head's vertices a second UV set holding their index in the
     // game's mesh, (index % 1024, index / 1024) (exact even as half floats), since the .glb lists
-    // them in another order: the face sliders' data is in the game's (FacesCommand).
+    // them in another order: the face sliders' data is in the game's (FacesCommand). With no
+    // --morph, the meshes named on the command line get them (a female base head, a plain mesh).
     public static int Run(string packagePath, string outPath, string[] args)
     {
         List<string> meshPaths = new List<string>();
@@ -157,6 +158,11 @@ public static class MeshCommand
         List<BoneOffset> faceBones = new List<BoneOffset>();
         // The --morph heads, by part name, when their vertices carry their indices (--vertex-ids).
         HashSet<string> idParts = new HashSet<string>(StringComparer.Ordinal);
+        if (vertexIds && morphs.Count == 0)
+        {
+            foreach ((string name, SkeletalMesh _) in parts)
+                idParts.Add(name);
+        }
         for (int m = 0; m < morphs.Count; m++)
         {
             ExportEntry export = FindExport(pcc, morphs[m], "BioMorphFace");

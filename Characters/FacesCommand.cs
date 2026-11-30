@@ -48,7 +48,7 @@ namespace LexExport;
 //   faces <parts.json> <species> <out.bin> [--check <parts folder>]
 //     --check rebuilds each head from the file, in its own vertex order, and compares it with
 //     its exported .glb (<parts folder>/heads/<species>/<id>.glb).
-public static class FacesCommand
+public static partial class FacesCommand
 {
     private const string Magic = "MEZF";
     private const uint FileVersion = 2;
@@ -93,6 +93,8 @@ public static class FacesCommand
         public readonly float Distance = distance;
 
         public Vector3 Of(Vector3[] values) => values[A] * Wa + values[B] * Wb + values[C] * Wc;
+
+        public Vector2 Of(Vector2[] values) => values[A] * Wa + values[B] * Wb + values[C] * Wc;
     }
 
     private sealed class Variant
@@ -152,6 +154,12 @@ public static class FacesCommand
         }
         Console.WriteLine($"{species}: {faces.Length} faces, canonical {canonical.Key} ({canonical.Positions.Length} vertices), "
             + $"{variants.Count - 1} other base head(s).");
+
+        // The other sex's base heads (FaceSexes.cs): each one more variant, aligned by its face
+        // bones and mapped onto the canonical surface.
+        List<SexBase> sexes = ReadSexes(entry);
+        foreach (SexBase sex in sexes)
+            variants.Add(CorrespondSex(sex, canonical));
 
         // The bones some face moves, in the canonical skeleton's order.
         Dictionary<string, int> canonicalBone = BoneIndex(canonical);
@@ -243,6 +251,8 @@ public static class FacesCommand
             }
         });
         Console.WriteLine($"{species}: {moved.Length} face bones, {new FileInfo(outPath).Length / 1024} KB -> {outPath}");
+        foreach (SexBase sex in sexes.Where(x => x.UvMap != null))
+            WriteUvMap(species, sex, canonical, variants, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outPath))!, sex.UvMap));
 
         if (checkFolder != null)
             Check(species, faces, variants, vertexChanges, checkFolder);
@@ -509,13 +519,21 @@ public static class FacesCommand
         return result;
     }
 
-    private static SurfacePoint Nearest(BaseMesh from, int vertex, BaseMesh onto, int[] triangles)
+    private static SurfacePoint Nearest(BaseMesh from, int vertex, BaseMesh onto, int[] triangles) =>
+        Nearest(from.Positions[vertex], from.Normals[vertex], Weights(from, [(vertex, 1f)]), onto, triangles, null);
+
+    // The point of onto's surface (these triangles) nearest p, for a point skinned by these bone
+    // weights and facing along normal. bounds (each triangle's center and radius, in the
+    // triangles' order) skip triangles too far to compete.
+    private static SurfacePoint Nearest(Vector3 p, Vector3 normal, Dictionary<string, float> own, BaseMesh onto, int[] triangles,
+        (Vector3[] Center, float[] Radius)? bounds)
     {
-        Vector3 p = from.Positions[vertex];
         List<SurfacePoint> candidates = new List<SurfacePoint>();
         float bestDistance = float.MaxValue;
         for (int t = 0; t < triangles.Length; t += 3)
         {
+            if (bounds is { } reach && Vector3.Distance(p, reach.Center[t / 3]) - reach.Radius[t / 3] > bestDistance + SkinPenalty + 2f * FacingPenalty)
+                continue;
             int a = triangles[t], b = triangles[t + 1], c = triangles[t + 2];
             (Vector3 at, float u, float w) = ClosestOnTriangle(p, onto.Positions[a], onto.Positions[b], onto.Positions[c]);
             float distance = Vector3.Distance(p, at);
@@ -528,13 +546,12 @@ public static class FacesCommand
         if (candidates.Count == 1)
             return candidates[0];
 
-        Dictionary<string, float> own = Weights(from, [(vertex, 1f)]);
         float Shared(SurfacePoint c)
         {
             Dictionary<string, float> theirs = Weights(onto, [(c.A, c.Wa), (c.B, c.Wb), (c.C, c.Wc)]);
             return Math.Clamp(own.Sum(kv => Math.Min(kv.Value, theirs.GetValueOrDefault(kv.Key))), 0f, 1f);
         }
-        float Facing(SurfacePoint c) => Vector3.Dot(from.Normals[vertex], MeshCommand.SafeNormalize(c.Of(onto.Normals)));
+        float Facing(SurfacePoint c) => Vector3.Dot(normal, MeshCommand.SafeNormalize(c.Of(onto.Normals)));
 
         // The same vertex (LE3's krogan list LE1's in another order, 0.04 mm apart, some lips
         // reweighted and facing the other way): only points there compete.

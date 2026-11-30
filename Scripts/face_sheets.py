@@ -32,7 +32,8 @@ def region_colors(masks: np.ndarray) -> np.ndarray:
 
 def render(triangles: np.ndarray, frames: list[np.ndarray], views: list[str], out_png: str,
            labels: list[str] | None = None, colors: list[np.ndarray] | None = None, columns: int | None = None,
-           size: int = 280, title: str = "", focus: list[np.ndarray] | None = None) -> None:
+           size: int = 280, title: str = "", focus: list[np.ndarray] | None = None, uvs: np.ndarray | None = None,
+           textures: list[str] | None = None) -> None:
     """Renders each frame from each view and writes one sheet: a row of views per frame, or
     with columns set, frames across (one view)."""
     work = tempfile.mkdtemp(prefix="facesheet_")
@@ -42,6 +43,9 @@ def render(triangles: np.ndarray, frames: list[np.ndarray], views: list[str], ou
             payload["colors"] = np.stack(colors)
         if focus is not None:
             payload["focus"] = np.stack(focus)
+        if textures is not None:
+            payload["uvs"] = uvs
+            payload["textures"] = np.array(textures)
         np.savez(os.path.join(work, "frames.npz"), **payload)
         result = subprocess.run([BLENDER, "-b", "--python", os.path.join(HERE, "face_preview_blender.py"), "--",
                                  os.path.join(work, "frames.npz"), work, str(size)], capture_output=True, text=True)

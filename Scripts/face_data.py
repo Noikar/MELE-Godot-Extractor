@@ -47,11 +47,18 @@ class Faces:
             self.sections.append(np.frombuffer(data, np.uint32, count * 3, self._at).reshape(count, 3).astype(np.int64))
             self._at += count * 12
 
-        # Base heads: only their keys matter here (the maps carry a slider onto LE3's heads).
+        # Base heads: their keys, and each one's own vertices on the canonical surface (the maps
+        # carry a slider onto LE3's heads and the other sex's base heads): key -> (N x 3 canonical
+        # vertices, N x 3 weights), empty for the canonical mesh.
         self.variants = []
+        self.variant_maps = {}
         for _ in range(variants):
-            self.variants.append(self._string())
+            key = self._string()
+            self.variants.append(key)
             count = self._u32()
+            raw = np.frombuffer(data, np.uint8, count * 24, self._at).reshape(count, 24)
+            self.variant_maps[key] = (raw[:, :12].copy().view(np.uint32).astype(np.int64),
+                                      raw[:, 12:].copy().view(np.float32))
             self._at += count * 24
 
         self.ids = []

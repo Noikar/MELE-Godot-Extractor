@@ -13,9 +13,13 @@
 #     and each vertex's index in the game's mesh (--vertex-ids, for the face sliders)
 #   - faces: one per species, every curated head's shape as a difference from the species'
 #     canonical base head (ME1's), in its vertex order, for the face sliders (LexExport
-#     FacesCommand; plan: alien-face-sliders.md). Each lists its heads' packages and faces
+#     FacesCommand; plan: alien-face-sliders.md). Each lists its heads' packages and faces, and
+#     its other sex's base heads ("sexes", FaceSexes.cs: her shape and skin mapped onto his)
+#   - base: a species' other-sex base head (SEX_BASES), a plain head mesh the male sliders and
+#     skin are carried onto; not a "head" part, so it never lists among the male heads
 #
-# Frames: hmm (human men), hmf (human women and asari: asari wear HMF bodies), tur, sal, kro.
+# Frames: hmm (human men), hmf (human women and asari: asari wear HMF bodies), tur, sal, kro,
+# tuf (female turians: LE3's Nyreen, the only female turian in the trilogy, from the Omega DLC).
 # Every head and body of a frame shares its bind pose (Neck and Head within 2 mm, no rotation
 # difference, across LE1-3; checked 2026-11-28), so any head goes on any body of its frame.
 #
@@ -27,6 +31,9 @@ import os
 
 # The faces files' version (FacesCommand.FileVersion).
 FACES_FORMAT = 2
+
+# LE3's Omega DLC package with Nyreen's head, armor, and clips (paths ME3/<DLC>/<file>).
+NYREEN = "ME3/DLC_EXP_Pack002/BioH_Nyreen_00.pcc"
 
 # The manifests this reads and writes.
 MANIFESTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Manifests")
@@ -44,6 +51,19 @@ FRAMES = {
             "mat": "biog_sal_arm_lgt_r.LGTa.SAL_ARM_LGTa_MAT_3a", "clips_from": "salarian_choras"},
     "kro": {"package": "ME1/BIOG_KRO_ARM_MED_R.pcc", "mesh": "MEDa.KRO_ARM_MEDa_MDL",
             "mat": "MEDa.KRO_ARM_MEDa_MAT_2a", "clips_from": "krogan_choras"},
+    # Nyreen's armor (her hooded civilian outfit is NYRb), the default until the armor system.
+    # Her skeleton is the male turian's (110 bones, every bone within 1 mm), so she plays the
+    # male turian clips as LE3 has her do, but holsters with the HMF clip LE3 gives her.
+    "tuf": {"package": NYREEN, "mesh": "BIOG_TUF_ARM_NYR.NYRa.TUF_ARM_NYR_MDL",
+            "mat": "BIOG_TUF_ARM_NYR.NYRa.TUF_ARM_NYRa_MAT_1a", "clips_from": "turian_presidium_a", "armor": "nyreen",
+            "clip_swaps": {"Holster": "BIOG_HMF_CB_A.HMF_CB_PistolHolster_CB_Holster=Holster@" + NYREEN}},
+}
+# The other sex's base heads, by species: each a plain head mesh (no BioMorphFace) that the
+# male sliders move and the male skin dresses through the faces file (FaceSexes.cs); "uv_map"
+# is that file's name beside the faces file.
+SEX_BASES = {
+    "turian": [{"sex": "female", "frame": "tuf", "package": NYREEN,
+                "mesh": "BIOG_TUF_HED_PROMorph_R.NYR_HED.TUF_HED_NYR_MDL", "uv_map": "turian_female_uv.bin"}],
 }
 # The frame each species' heads go on (humans come with ME1's sliders, chunk 6).
 HEAD_FRAMES = {"asari": "hmf", "krogan": "kro", "salarian": "sal", "turian": "tur"}
@@ -77,6 +97,17 @@ def clip_args(entry: dict) -> list[str]:
     return out
 
 
+def swap_clips(args: list[str], swaps: dict[str, str]) -> list[str]:
+    """The clip options with each named clip (the name after "=") taken from elsewhere."""
+    out = list(args)
+    for i in range(1, len(out)):
+        if out[i - 1] == "--anim":
+            name = out[i].split("@", 1)[0].split("=", 1)[-1]
+            if name in swaps:
+                out[i] = swaps[name]
+    return out
+
+
 def main() -> None:
     os.chdir(MANIFESTS_DIR)
     characters = {e["id"]: e for e in json.load(open("characters.json", encoding="utf-8"))["characters"]}
@@ -86,13 +117,23 @@ def main() -> None:
 
     parts = []
     for frame, f in FRAMES.items():
+        clips = swap_clips(clip_args(characters[f["clips_from"]]), f.get("clip_swaps", {}))
         parts.append({"id": f"clips_{frame}", "part": "clips", "frame": frame, "label": f"{frame} clips",
                       "package": f["package"], "out": f"clips/{frame}.glb",
-                      "args": [f["mesh"], "--clips-only"] + clip_args(characters[f["clips_from"]])})
+                      "args": [f["mesh"], "--clips-only"] + clips})
     for frame, f in FRAMES.items():
-        parts.append({"id": f"body_{frame}_explorer", "part": "body", "frame": frame, "armor": "explorer",
-                      "label": f"{frame} Explorer armor", "package": f["package"],
-                      "out": f"bodies/{frame}_explorer.glb", "args": [f["mesh"], "--mat", f["mat"]]})
+        armor = f.get("armor", "explorer")
+        parts.append({"id": f"body_{frame}_{armor}", "part": "body", "frame": frame, "armor": armor,
+                      "label": f"{frame} {armor.capitalize()} armor", "package": f["package"],
+                      "out": f"bodies/{frame}_{armor}.glb", "args": [f["mesh"], "--mat", f["mat"]]})
+    # The other sex's base heads, exported as the heads are (recolor data, vertex ids).
+    for species, sexes in SEX_BASES.items():
+        for sex in sexes:
+            parts.append({"id": f"base_{species}_{sex['sex']}", "part": "base", "species": species, "sex": sex["sex"],
+                          "frame": sex["frame"], "label": f"{species} {sex['sex']} base head", "package": sex["package"],
+                          "out": f"heads/{species}_{sex['sex']}/base.glb",
+                          "args": [sex["mesh"], "--max-texture", HEAD_TEXTURE, "--tints", "--shared-textures", SHARED_TEXTURES,
+                                   "--vertex-ids"]})
 
     heads = 0
     # Per species, the heads its faces entry reads: each head's package and BioMorphFace.
@@ -119,8 +160,12 @@ def main() -> None:
     # The face sliders' data, one file per species (FacesCommand).
     for species in sorted(faces):
         # "format": the faces file's version, so a change to it re-extracts (the entry's hash).
-        parts.append({"id": f"faces_{species}", "part": "faces", "species": species, "label": f"{species} faces",
-                      "format": FACES_FORMAT, "out": f"faces/{species}.bin", "heads": faces[species]})
+        entry = {"id": f"faces_{species}", "part": "faces", "species": species, "label": f"{species} faces",
+                 "format": FACES_FORMAT, "out": f"faces/{species}.bin", "heads": faces[species]}
+        if species in SEX_BASES:
+            entry["sexes"] = [{"sex": s["sex"], "head": f"base_{species}_{s['sex']}", "package": s["package"],
+                               "mesh": s["mesh"], "uv_map": s["uv_map"]} for s in SEX_BASES[species]]
+        parts.append(entry)
 
     # Humans: ME1's own creator (chunk 6), one entry that writes both base heads with their
     # morph targets, every hair, the tables (creator/human.json), and the textures they name
@@ -132,7 +177,9 @@ def main() -> None:
         out.write('{\n "version": %d,\n "parts": [\n' % VERSION)
         out.write(",\n".join("  " + json.dumps(p) for p in parts))
         out.write("\n ]\n}\n")
-    print(f"parts.json: {len(FRAMES)} clip libraries, {len(FRAMES)} bodies, {heads} heads, {len(faces)} faces files")
+    bases = sum(len(s) for s in SEX_BASES.values())
+    print(f"parts.json: {len(FRAMES)} clip libraries, {len(FRAMES)} bodies, {heads} heads, {bases} other-sex base heads, "
+          f"{len(faces)} faces files")
 
 
 if __name__ == "__main__":

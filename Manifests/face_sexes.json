@@ -1,0 +1,31 @@
+{
+ "version": 1,
+ "note": "The other sex's heads (alien-face-sliders.md, chunks 3-4): each a base head (parts.json \"base\") that the male sliders move through its variant in the faces file and the male skin dresses through its UV map (FaceSexes.cs), plus its own sliders, default, and premades. Our numbers only: points in the base head's space (glTF: meters, +X forward, +Y up, +Z the head's right), slider values, swatch picks, and head ids. Read by Scripts/face_sexes.py and the game.",
+ "species": {
+  "turian": {
+   "female": {
+    "base": "base_turian_female",
+    "frame": "tuf",
+    "body": "body_tuf_nyreen",
+    "uv_map": "turian_female_uv.bin",
+    "sliders": [
+     { "id": "spur_length", "region": "cheeks", "label": "Cheek spur length", "min": -0.4, "max": 0.4, "kind": "curve",
+       "curve": [[-0.0128, 1.7256, 0.0716], [-0.0205, 1.7461, 0.0756], [-0.0454, 1.7431, 0.0855], [-0.0609, 1.7509, 0.0953], [-0.0769, 1.7609, 0.0996], [-0.0911, 1.7789, 0.1018]],
+       "radius": 0.015, "falloff": 0.007, "mirror": true }
+    ],
+    "default": { "label": "Default", "skin_from": "turian_me1_sta70_amb_diplomat03_7bb9",
+     "shape": {"brow_1": -0.5, "cheeks_2": 0.5, "nose_1": 0.6, "mandibles_2": -0.6, "mouth_1": -0.4, "jaw_1": 0.4, "spur_length": -0.15} },
+    "premades": [
+     { "label": "Compact crest", "skin_from": "turian_me1_sta60_amb_choras_cust03_2d00",
+       "shape": {"crest_1": -1.5, "crest_2": 1.0, "nose_4": -1.0, "mandibles_1": -0.8, "cheeks_1": 0.8, "spur_length": -0.4} },
+     { "label": "Long face", "skin_from": "turian_me3_krona_turiansoldier_f_9f7c",
+       "shape": {"nose_1": 2.0, "jaw_1": 1.2, "mouth_2": 0.8, "cheeks_2": -1.5, "crest_1": 1.0, "spur_length": 0.4} },
+     { "label": "Narrow", "skin_from": "turian_me3_turian_soldier_face2_a8e6",
+       "shape": {"cheeks_1": -1.5, "nose_4": -1.5, "nose_2": -1.2, "mandibles_2": -1.5, "brow_2": 1.0, "spur_length": 0.25} },
+     { "label": "Sharp brow", "skin_from": "turian_me1_sta30_amb_csec03_cd49",
+       "shape": {"brow_1": 1.0, "eyes_1": -0.8, "mandibles_3": 1.0, "mouth_3": -1.0, "crest_2": -1.2} }
+    ]
+   }
+  }
+ }
+}

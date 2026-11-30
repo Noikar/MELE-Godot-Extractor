@@ -279,10 +279,19 @@ public static class Program
         return 1;
     }
 
-    // "ME2/BioP_ProFre.pcc" -> <game root>\Game\ME2\BioGame\CookedPCConsole\BioP_ProFre.pcc.
+    // "ME2/BioP_ProFre.pcc" -> <game root>\Game\ME2\BioGame\CookedPCConsole\BioP_ProFre.pcc, and a DLC's
+    // "ME3/DLC_EXP_Pack002/BioD_Omg001_620Nyreen_Conv.pcc" ->
+    // <game root>\Game\ME3\BioGame\DLC\DLC_EXP_Pack002\CookedPCConsole\BioD_Omg001_620Nyreen_Conv.pcc.
     // Anything else is returned unchanged (a full path, or a name resolved by the caller).
     public static string ResolvePackage(string path)
     {
+        Match dlc = Regex.Match(path, @"^(ME[123])[/\\](DLC_[^/\\]+)[/\\](.+)$", RegexOptions.IgnoreCase);
+        if (dlc.Success)
+        {
+            return Path.Combine(GameRoot, "Game", dlc.Groups[1].Value.ToUpperInvariant(), "BioGame", "DLC",
+                dlc.Groups[2].Value, "CookedPCConsole", dlc.Groups[3].Value);
+        }
+
         Match match = Regex.Match(path, @"^(ME[123])[/\\](.+)$", RegexOptions.IgnoreCase);
         return match.Success
             ? Path.Combine(GameRoot, "Game", match.Groups[1].Value.ToUpperInvariant(), "BioGame", "CookedPCConsole", match.Groups[2].Value)
@@ -293,6 +302,11 @@ public static class Program
     // "ME1/BIOA_STA60_02_DSG.pcc", so a manifest names a package on any install.
     public static string GameRelative(string path)
     {
+        Match dlc = Regex.Match(path ?? "", @"[/\\](ME[123])[/\\]BioGame[/\\]DLC[/\\](DLC_[^/\\]+)[/\\]CookedPCConsole[/\\](.+)$",
+            RegexOptions.IgnoreCase);
+        if (dlc.Success)
+            return $"{dlc.Groups[1].Value.ToUpperInvariant()}/{dlc.Groups[2].Value}/{dlc.Groups[3].Value}";
+
         Match match = Regex.Match(path ?? "", @"[/\\](ME[123])[/\\]BioGame[/\\]CookedPCConsole[/\\](.+)$", RegexOptions.IgnoreCase);
         return match.Success ? $"{match.Groups[1].Value.ToUpperInvariant()}/{match.Groups[2].Value}" : path;
     }
