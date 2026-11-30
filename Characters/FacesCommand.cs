@@ -23,20 +23,27 @@ namespace LexExport;
 //
 // A face is what the game draws (MorphFace): its own vertices skinned to its base head's bind
 // pose, with the face bones posed at their final positions. Stored relative to the canonical
-// head, that's a vertex change and a bone change whose sum, skinned on the canonical bind pose,
-// gives the face's posed vertices: bones = final - canonical, vertices = posed - canonical -
-// the bones' share. Normals stay the base head's (a BioMorphFace moves positions only), so none
-// are stored.
+// head as what it draws: the vertex change is the drawn change (posed - own base, carried onto
+// the canonical head), and the bone change is final - own base bone. A game that moves bones
+// by a bone change takes their skinning's share back out of the vertices, so a blend of faces
+// draws as the blend of their drawn changes (version 1 stored the vertices less the bones'
+// share, which a region mask can't cut cleanly: LE3's asari move their brow bones 7 cm and
+// their brow vertices back by as much). Normals stay the base head's (a BioMorphFace moves
+// positions only), so none are stored.
 //
 // The file (little-endian, glTF space: meters, Y up; strings a u16 byte count and UTF-8):
-//   "MEZF", u32 version, string species
-//   u32 vertex count V, u32 bone count B, u32 variant count K, u32 head count H
+//   "MEZF", u32 version (2), string species
+//   u32 vertex count V, u32 bone count B, u32 variant count K, u32 head count H,
+//   u32 skin bone count J, u32 section count S
 //   B x (string bone, float3 canonical local position)        bones some face moves
+//   J x string bone                                            bones the canonical skin weighs
 //   V x float3                                                 canonical base positions
+//   V x (4 x u8 skin bone, 4 x u8 weight / 255)                canonical skinning
+//   S x (u32 triangle count T, T x 3 x u32 vertex)             canonical triangles per section
 //   K x (string base head, u32 vertex count N,                 base heads; variant 0 is the
 //        N x (3 x u32 canonical vertex, 3 x f32 weight))       canonical one (N = 0: the same
 //                                                              mesh as the canonical head)
-//   H x (string head id, u16 variant, V x float3 vertex change, B x float3 bone change)
+//   H x (string head id, u16 variant, V x float3 drawn change, B x float3 bone change)
 //
 //   faces <parts.json> <species> <out.bin> [--check <parts folder>]
 //     --check rebuilds each head from the file, in its own vertex order, and compares it with
@@ -44,7 +51,7 @@ namespace LexExport;
 public static class FacesCommand
 {
     private const string Magic = "MEZF";
-    private const uint FileVersion = 1;
+    private const uint FileVersion = 2;
 
     // UE units (centimeters): base heads this close everywhere are the same mesh.
     private const float SameMeshTolerance = 0.01f;
@@ -153,23 +160,25 @@ public static class FacesCommand
             .Where(b => boneChanges.Any(c => c[b].Length() > BoneMoveTolerance))
             .ToArray();
 
-        // Each face's vertex change in canonical order.
+        // Each face's drawn change in canonical order: its change from its own base head, as
+        // drawn (bones posed), carried onto the canonical head.
         Vector3[][] vertexChanges = new Vector3[faces.Length][];
         Parallel.For(0, faces.Length, ParallelLimits.Options, f =>
         {
             Face face = faces[f];
             Variant variant = variants.First(v => v.Mesh == face.Base);
-            // The face's change from its own base head, as drawn (bones posed), carried onto
-            // the canonical head, less what its bones' changes move there.
             Vector3[] posed = Posed(face.Base, face.Raw, BoneLocals(face.Base, face.Final));
             Vector3[] moved = posed.Select((p, v) => p - face.Base.Positions[v]).ToArray();
-            Vector3[] inCanonical = variant.FromCanonical == null ? moved : variant.FromCanonical.Select(p => p.Of(moved)).ToArray();
-            Vector3[] bonesShare = BoneShift(canonical, Add(canonical.BoneLocal, boneChanges[f]));
-            Vector3[] change = new Vector3[canonical.Positions.Length];
-            for (int v = 0; v < change.Length; v++)
-                change[v] = inCanonical[v] - bonesShare[v];
-            vertexChanges[f] = change;
+            vertexChanges[f] = variant.FromCanonical == null ? moved : variant.FromCanonical.Select(p => p.Of(moved)).ToArray();
         });
+
+        // The bones the canonical skin weighs, in skeleton order.
+        int[] skinBones = Enumerable.Range(0, canonical.BoneNames.Length)
+            .Where(b => canonical.Influences.Any(i => i.Any(x => x.Bone == b)))
+            .ToArray();
+        if (skinBones.Length > 255)
+            throw new InvalidDataException($"{species}: {skinBones.Length} skin bones (at most 255 fit a byte)");
+        Dictionary<int, int> skinIndex = skinBones.Select((b, i) => (b, i)).ToDictionary(x => x.b, x => x.i);
 
         OutputFiles.Write(outPath, temporary =>
         {
@@ -183,13 +192,31 @@ public static class FacesCommand
             writer.Write((uint)moved.Length);
             writer.Write((uint)variants.Count);
             writer.Write((uint)faces.Length);
+            writer.Write((uint)skinBones.Length);
+            writer.Write((uint)canonical.SectionTriangles.Length);
             foreach (int b in moved)
             {
                 WriteString(writer, canonical.BoneNames[b]);
                 WriteVector(writer, UnrealSpace.Position(canonical.BoneLocal[b]));
             }
+            foreach (int b in skinBones)
+                WriteString(writer, canonical.BoneNames[b]);
             foreach (Vector3 at in canonical.Positions)
                 WriteVector(writer, UnrealSpace.Position(at));
+            foreach ((int Bone, float Weight)[] influences in canonical.Influences)
+            {
+                // Four slots, unused ones bone 0 with weight 0 (weights were bytes in the game).
+                for (int k = 0; k < 4; k++)
+                    writer.Write((byte)(k < influences.Length ? skinIndex[influences[k].Bone] : 0));
+                for (int k = 0; k < 4; k++)
+                    writer.Write((byte)(k < influences.Length ? (int)MathF.Round(influences[k].Weight * 255f) : 0));
+            }
+            foreach (int[] triangles in canonical.SectionTriangles)
+            {
+                writer.Write((uint)(triangles.Length / 3));
+                foreach (int vertex in triangles)
+                    writer.Write((uint)vertex);
+            }
             foreach (Variant variant in variants)
             {
                 WriteString(writer, variant.Mesh.Key);
@@ -218,7 +245,7 @@ public static class FacesCommand
         Console.WriteLine($"{species}: {moved.Length} face bones, {new FileInfo(outPath).Length / 1024} KB -> {outPath}");
 
         if (checkFolder != null)
-            Check(species, faces, variants, canonical, vertexChanges, boneChanges, checkFolder);
+            Check(species, faces, variants, vertexChanges, checkFolder);
     }
 
     // ---------------------------------------------------------------
@@ -377,8 +404,6 @@ public static class FacesCommand
         }
         return change;
     }
-
-    private static Vector3[] Add(Vector3[] a, Vector3[] b) => a.Select((v, i) => v + b[i]).ToArray();
 
     // Vertices skinned on the mesh's bind pose with its bones at these local positions (bone
     // offsets only translate, so each bone's change is a translation; MorphFace.ApplyBoneOffsets).
@@ -576,8 +601,8 @@ public static class FacesCommand
     // Rebuilds each head from what the file holds (canonical base + its changes, skinned on the
     // canonical bind pose, then into its own order through its base head's map) and compares it
     // with its .glb, vertex by vertex, through the vertex ids the .glb carries.
-    private static void Check(string species, Face[] faces, List<Variant> variants, BaseMesh canonical,
-        Vector3[][] vertexChanges, Vector3[][] boneChanges, string partsFolder)
+    private static void Check(string species, Face[] faces, List<Variant> variants,
+        Vector3[][] vertexChanges, string partsFolder)
     {
         Dictionary<string, List<(string Id, float Mean, float Worst)>> byVariant = new Dictionary<string, List<(string, float, float)>>();
         int missing = 0;
@@ -592,10 +617,9 @@ public static class FacesCommand
             Variant variant = variants.First(v => v.Mesh == face.Base);
             Vector3[] truth = Posed(face.Base, face.Raw, BoneLocals(face.Base, face.Final)).Select(UnrealSpace.Position).ToArray();
 
-            // Rebuilt from the file's numbers: the change in canonical order, carried into the
-            // face's own and added to its own base head.
-            Vector3[] shift = BoneShift(canonical, Add(canonical.BoneLocal, boneChanges[f]));
-            Vector3[] rebuilt = vertexChanges[f].Select((c, v) => c + shift[v]).ToArray();
+            // Rebuilt from the file's numbers: the drawn change in canonical order, carried into
+            // the face's own and added to its own base head.
+            Vector3[] rebuilt = vertexChanges[f];
             Vector3[] carried = variant.ToCanonical == null ? rebuilt : variant.ToCanonical.Select(p => p.Of(rebuilt)).ToArray();
             Vector3[] own = carried.Select((c, v) => face.Base.Positions[v] + c).ToArray();
 

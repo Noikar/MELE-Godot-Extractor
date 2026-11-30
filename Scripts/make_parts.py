@@ -25,6 +25,9 @@
 import json
 import os
 
+# The faces files' version (FacesCommand.FileVersion).
+FACES_FORMAT = 2
+
 # The manifests this reads and writes.
 MANIFESTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Manifests")
 
@@ -115,8 +118,9 @@ def main() -> None:
 
     # The face sliders' data, one file per species (FacesCommand).
     for species in sorted(faces):
+        # "format": the faces file's version, so a change to it re-extracts (the entry's hash).
         parts.append({"id": f"faces_{species}", "part": "faces", "species": species, "label": f"{species} faces",
-                      "out": f"faces/{species}.bin", "heads": faces[species]})
+                      "format": FACES_FORMAT, "out": f"faces/{species}.bin", "heads": faces[species]})
 
     # Humans: ME1's own creator (chunk 6), one entry that writes both base heads with their
     # morph targets, every hair, the tables (creator/human.json), and the textures they name

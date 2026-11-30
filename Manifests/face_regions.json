@@ -1,0 +1,84 @@
+{
+ "version": 1,
+ "note": "Face slider regions (alien-face-sliders.md, chunk 2): soft volumes in the canonical base head's space (glTF: meters, +X forward, +Y up, +Z the head's right). Read by Scripts/make_face_sliders.py and the game's FaceSliders.gd.",
+ "species": {
+  "turian": {
+   "rigid_sections": {"1": "eyes"},
+   "regions": [
+    { "id": "brow", "label": "Brow", "volumes": [
+     {"center": [0.1, 1.815, 0.0], "radii": [0.035, 0.03, 0.06], "falloff": 0.025} ] },
+    { "id": "eyes", "label": "Eyes", "bones": ["eyeBlink_Left", "eyeBlink_Right", "lowLid_Left", "lowLid_Right"], "volumes": [
+     {"center": [0.105, 1.78, 0.033], "radii": [0.025, 0.017, 0.022], "falloff": 0.02, "mirror": true} ] },
+    { "id": "cheeks", "label": "Cheeks", "volumes": [
+     {"center": [0.075, 1.755, 0.055], "radii": [0.04, 0.025, 0.03], "falloff": 0.025, "mirror": true} ] },
+    { "id": "nose", "label": "Nose", "volumes": [
+     {"center": [0.135, 1.755, 0.0], "radii": [0.025, 0.03, 0.018], "falloff": 0.02} ] },
+    { "id": "mandibles", "label": "Mandibles", "bones": ["outerUpperLip_left", "outerUpperLip_right"], "volumes": [
+     {"center": [0.075, 1.705, 0.05], "radii": [0.05, 0.045, 0.025], "falloff": 0.025, "mirror": true} ] },
+    { "id": "mouth", "label": "Mouth", "bones": ["innerUpperLip_Left", "innerUpperLip_right", "upperLip_Left", "upperLip_right", "innerLowLip_left", "innerLowLip_right", "lowerLip_Left", "lowerLip_right", "LipCorner_Left", "LipCorner_right"], "volumes": [
+     {"center": [0.133, 1.715, 0.0], "radii": [0.025, 0.02, 0.03], "falloff": 0.02} ] },
+    { "id": "jaw", "label": "Jaw", "volumes": [
+     {"center": [0.1, 1.685, 0.0], "radii": [0.05, 0.03, 0.025], "falloff": 0.025} ] },
+    { "id": "crest", "label": "Crest", "volumes": [
+     {"center": [-0.09, 1.86, 0.0], "radii": [0.17, 0.07, 0.09], "falloff": 0.034} ] }
+   ]
+  },
+  "salarian": {
+   "rigid_sections": {"1": "eyes"},
+   "regions": [
+    { "id": "brow", "label": "Brow", "volumes": [
+     {"center": [0.06, 1.815, 0.0], "radii": [0.035, 0.02, 0.07], "falloff": 0.025} ] },
+    { "id": "eyes", "label": "Eyes", "bones": ["eyeBlink_Left", "eyeBlink_Right", "lowLid_Left", "lowLid_Right"], "volumes": [
+     {"center": [0.053, 1.786, 0.045], "radii": [0.038, 0.034, 0.036], "falloff": 0.025, "mirror": true} ] },
+    { "id": "cheeks", "label": "Cheeks", "volumes": [
+     {"center": [0.04, 1.73, 0.045], "radii": [0.035, 0.035, 0.025], "falloff": 0.025, "mirror": true} ] },
+    { "id": "nose", "label": "Nose", "volumes": [
+     {"center": [0.07, 1.74, 0.0], "radii": [0.025, 0.035, 0.018], "falloff": 0.02} ] },
+    { "id": "mouth", "label": "Mouth", "bones": ["innerUpperLip_Left", "innerUpperLip_right", "upperLip_Left", "upperLip_right", "innerLowLip_left", "innerLowLip_right", "lowerLip_Left", "lowerLip_right", "LipCorner_Left", "LipCorner_right", "outerUpperLip_left", "outerUpperLip_right"], "volumes": [
+     {"center": [0.058, 1.685, 0.0], "radii": [0.025, 0.018, 0.035], "falloff": 0.02} ] },
+    { "id": "jaw", "label": "Jaw", "volumes": [
+     {"center": [0.03, 1.66, 0.0], "radii": [0.05, 0.03, 0.045], "falloff": 0.025} ] },
+    { "id": "crest", "label": "Horns", "volumes": [
+     {"center": [-0.01, 1.9, 0.0], "radii": [0.09, 0.06, 0.07], "falloff": 0.034} ] }
+   ]
+  },
+  "krogan": {
+   "rigid_sections": {"1": "eyes"},
+   "regions": [
+    { "id": "brow", "label": "Brow", "volumes": [
+     {"center": [0.26, 1.725, 0.0], "radii": [0.05, 0.025, 0.11], "falloff": 0.025} ] },
+    { "id": "eyes", "label": "Eyes", "bones": ["eyeBlink_Left", "eyeBlink_Right", "lowLid_Left", "lowLid_Right"], "volumes": [
+     {"center": [0.24, 1.698, 0.078], "radii": [0.025, 0.02, 0.03], "falloff": 0.02, "mirror": true} ] },
+    { "id": "cheeks", "label": "Cheeks", "volumes": [
+     {"center": [0.2, 1.66, 0.105], "radii": [0.05, 0.04, 0.035], "falloff": 0.025, "mirror": true} ] },
+    { "id": "nose", "label": "Snout", "volumes": [
+     {"center": [0.31, 1.685, 0.0], "radii": [0.035, 0.025, 0.04], "falloff": 0.02} ] },
+    { "id": "mouth", "label": "Mouth", "bones": ["innerUpperLip_Left", "innerUpperLip_right", "upperLip_Left", "upperLip_right", "innerLowLip_left", "innerLowLip_right", "lowerLip_Left", "lowerLip_right", "LipCorner_Left", "LipCorner_right", "outerUpperLip_left", "outerUpperLip_right"], "volumes": [
+     {"center": [0.28, 1.645, 0.0], "radii": [0.04, 0.02, 0.09], "falloff": 0.02} ] },
+    { "id": "jaw", "label": "Jaw", "volumes": [
+     {"center": [0.22, 1.6, 0.0], "radii": [0.09, 0.04, 0.1], "falloff": 0.025} ] },
+    { "id": "crest", "label": "Headplate", "volumes": [
+     {"center": [0.17, 1.86, 0.0], "radii": [0.17, 0.11, 0.13], "falloff": 0.034} ] }
+   ]
+  },
+  "asari": {
+   "rigid_sections": {"1": "eyes", "2": "eyes"},
+   "regions": [
+    { "id": "brow", "label": "Brow", "volumes": [
+     {"center": [0.092, 1.722, 0.0], "radii": [0.03, 0.025, 0.055], "falloff": 0.02} ] },
+    { "id": "eyes", "label": "Eyes", "bones": ["eyeBlink_Left", "eyeBlink_Right", "lowLid_Left", "lowLid_Right"], "volumes": [
+     {"center": [0.08, 1.694, 0.032], "radii": [0.025, 0.013, 0.02], "falloff": 0.017, "mirror": true} ] },
+    { "id": "cheeks", "label": "Cheeks", "volumes": [
+     {"center": [0.075, 1.655, 0.045], "radii": [0.035, 0.025, 0.025], "falloff": 0.02, "mirror": true} ] },
+    { "id": "nose", "label": "Nose", "volumes": [
+     {"center": [0.11, 1.665, 0.0], "radii": [0.022, 0.025, 0.012], "falloff": 0.017} ] },
+    { "id": "mouth", "label": "Mouth", "bones": ["innerUpperLip_Left", "innerUpperLip_right", "upperLip_Left", "upperLip_right", "innerLowLip_left", "innerLowLip_right", "lowerLip_Left", "lowerLip_right", "LipCorner_Left", "LipCorner_right", "outerUpperLip_left", "outerUpperLip_right"], "volumes": [
+     {"center": [0.1, 1.63, 0.0], "radii": [0.022, 0.014, 0.025], "falloff": 0.017} ] },
+    { "id": "jaw", "label": "Jaw", "volumes": [
+     {"center": [0.075, 1.6, 0.0], "radii": [0.05, 0.025, 0.045], "falloff": 0.02} ] },
+    { "id": "crest", "label": "Crest", "volumes": [
+     {"center": [-0.05, 1.75, 0.0], "radii": [0.12, 0.07, 0.09], "falloff": 0.034} ] }
+   ]
+  }
+ }
+}
