@@ -191,7 +191,7 @@ public static class Program
                   LE3 BioD_*) with its users and their colors, plus the quarian suits, into the
                   creator's heads.json (an existing file's "exclude" list is kept).
 
-              manifest <characters.json|weapons.json|levels.json|powers.json|canon.json|props.json|glyphs.json> <game root> <out folder> [--only <id>,...] [--lanes <n>]
+              manifest <characters.json|weapons.json|levels.json|powers.json|canon.json|props.json|glyphs.json|parts.json> <game root> <out folder> [--only <id>,...] [--lanes <n>]
                   Exports every entry of the manifest (character or weapon models, levels with their
                   music, powers' sounds, conversations' canon lines and voices, props, or button
                   glyphs) from that install into the folder, several at once, printing "START",

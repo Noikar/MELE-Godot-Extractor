@@ -99,7 +99,7 @@ that zip from the release tag named by `LegendaryExplorerCore.dll`'s file versio
 ## Manifests
 
 A manifest is a list of entries for `manifest` to export. `characters.json`, `weapons.json`,
-`levels.json`, `powers.json`, `props.json`, and `glyphs.json` in `Manifests/` are Mass Effect Zero's own, kept as working examples:
+`levels.json`, `powers.json`, `props.json`, `glyphs.json`, and `parts.json` (with its colors, `swatches.json`) in `Manifests/` are Mass Effect Zero's own, kept as working examples:
 
 - **Character and weapon entries** name a `package`, an `out` path, and the `args` passed to
   `mesh` (meshes, `--mat`, `--morph`, `--override`, `--anim <AnimSequence>=<Clip>[@other.pcc]`, ...).

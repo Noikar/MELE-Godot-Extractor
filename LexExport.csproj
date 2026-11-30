@@ -55,7 +55,7 @@
          and compression helpers), out of the 140 MB LEX folder. -->
     <LexRuntime Include="$(LexDir)\LegendaryExplorerCore.dll;$(LexDir)\Serilog.dll;$(LexDir)\SixLabors.ImageSharp.dll;$(LexDir)\BCnEncoder.dll;$(LexDir)\BCnEncoder.NET.ImageSharp.dll;$(LexDir)\CommunityToolkit.Diagnostics.dll;$(LexDir)\Microsoft.IO.RecyclableMemoryStream.dll;$(LexDir)\CommunityToolkit.HighPerformance.dll;$(LexDir)\Newtonsoft.Json.dll;$(LexDir)\System.Drawing.Common.dll;$(LexDir)\System.Private.Windows.Core.dll;$(LexDir)\System.Private.Windows.GdiPlus.dll;$(LexDir)\Microsoft.Win32.SystemEvents.dll;$(LexDir)\System.IO.Hashing.dll;$(LexDir)\CompressionWrappers.dll;$(LexDir)\TexConverter.dll" />
     <!-- The manifests the game runs: flat beside LexExport.exe in the published build. -->
-    <ShippedManifest Include="Manifests\characters.json;Manifests\weapons.json;Manifests\levels.json;Manifests\powers.json;Manifests\canon.json;Manifests\props.json;Manifests\glyphs.json" />
+    <ShippedManifest Include="Manifests\characters.json;Manifests\weapons.json;Manifests\levels.json;Manifests\powers.json;Manifests\canon.json;Manifests\props.json;Manifests\glyphs.json;Manifests\parts.json;Manifests\swatches.json" />
     <!-- The source that goes along, in this folder's own layout under source/. -->
     <ExtractorCode Include="**\*.cs" Exclude="bin\**;obj\**" />
     <ExtractorScript Include="Scripts\*.ps1" />
