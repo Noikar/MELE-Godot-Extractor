@@ -15,7 +15,8 @@ namespace LexExport;
 //   characters  -> <out>/<entry.out>               (MeshCommand, the entry's args)
 //   weapons     -> <out>/<entry.out>               (MeshCommand, the entry's args)
 //   parts       -> <out>/<entry.out>               (MeshCommand: the creator's clip libraries,
-//                                                   bodies, and heads; make_parts.py writes it)
+//                                                   bodies, and heads; FacesCommand: each
+//                                                   species' faces; make_parts.py writes it)
 //   levels      -> <out>/<id>.glb                   (LevelCommand, the entry's packages)
 //                  <out>/<id>.looks.json            (its NPCs' looks: a looks manifest)
 //                  <out>/<musicid>.ogg, music.json  (MusicCommand, the entry's music)
@@ -122,6 +123,12 @@ public static class ManifestCommand
         {
             if (CreatorCommand.Export(outDir) != 0)
                 throw new InvalidOperationException("creator export returned an error");
+            return;
+        }
+        // A species' face sliders' data, read from its heads' packages (FacesCommand).
+        if (part.ValueKind == JsonValueKind.String && part.GetString() == "faces")
+        {
+            FacesCommand.Export(entry, outDir);
             return;
         }
         string package = Program.ResolvePackage(entry.GetProperty("package").GetString());

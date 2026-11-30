@@ -9,7 +9,11 @@
 #   - head: every harvested alien head left after the cull (heads.json: not named, not
 #     excluded), exported alone with its first wearer's head instances (--morph-mat), carrying
 #     its materials' shaders translated for the game's recoloring bake (--tints, CharacterTint),
-#     whose raw textures it shares with every other head in textures/ (--shared-textures)
+#     whose raw textures it shares with every other head in textures/ (--shared-textures),
+#     and each vertex's index in the game's mesh (--vertex-ids, for the face sliders)
+#   - faces: one per species, every curated head's shape as a difference from the species'
+#     canonical base head (ME1's), in its vertex order, for the face sliders (LexExport
+#     FacesCommand; plan: alien-face-sliders.md). Each lists its heads' packages and faces
 #
 # Frames: hmm (human men), hmf (human women and asari: asari wear HMF bodies), tur, sal, kro.
 # Every head and body of a frame shares its bind pose (Neck and Head within 2 mm, no rotation
@@ -88,6 +92,8 @@ def main() -> None:
                       "out": f"bodies/{frame}_explorer.glb", "args": [f["mesh"], "--mat", f["mat"]]})
 
     heads = 0
+    # Per species, the heads its faces entry reads: each head's package and BioMorphFace.
+    faces: dict[str, list[dict]] = {}
     for h in harvest["heads"]:
         frame = HEAD_FRAMES.get(h["species"])
         if frame is None or "named" in h or h["id"] in excluded or h["id"] in UNREADABLE:
@@ -102,8 +108,15 @@ def main() -> None:
                 break
         parts.append({"id": h["id"], "part": "head", "species": h["species"], "frame": frame, "label": h["id"],
                       "package": package, "out": f"heads/{h['species']}/{h['id']}.glb",
-                      "args": args + ["--max-texture", HEAD_TEXTURE, "--tints", "--shared-textures", SHARED_TEXTURES]})
+                      "args": args + ["--max-texture", HEAD_TEXTURE, "--tints", "--shared-textures", SHARED_TEXTURES,
+                               "--vertex-ids"]})
+        faces.setdefault(h["species"], []).append({"id": h["id"], "package": package, "face": h["face"]})
         heads += 1
+
+    # The face sliders' data, one file per species (FacesCommand).
+    for species in sorted(faces):
+        parts.append({"id": f"faces_{species}", "part": "faces", "species": species, "label": f"{species} faces",
+                      "out": f"faces/{species}.bin", "heads": faces[species]})
 
     # Humans: ME1's own creator (chunk 6), one entry that writes both base heads with their
     # morph targets, every hair, the tables (creator/human.json), and the textures they name
@@ -115,7 +128,7 @@ def main() -> None:
         out.write('{\n "version": %d,\n "parts": [\n' % VERSION)
         out.write(",\n".join("  " + json.dumps(p) for p in parts))
         out.write("\n ]\n}\n")
-    print(f"parts.json: {len(FRAMES)} clip libraries, {len(FRAMES)} bodies, {heads} heads")
+    print(f"parts.json: {len(FRAMES)} clip libraries, {len(FRAMES)} bodies, {heads} heads, {len(faces)} faces files")
 
 
 if __name__ == "__main__":

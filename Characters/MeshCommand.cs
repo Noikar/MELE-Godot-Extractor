@@ -51,7 +51,10 @@ public static class MeshCommand
     // translated, with its parameters as uniforms and its textures under MaterialTextures, so the
     // game can bake it again in other colors (TextureCache.TranslateTints, CharacterTint).
     // "--shared-textures <folder>" (a path from the .glb's folder) writes those textures there
-    // instead, once each by content, for every head to share.
+    // instead, once each by content, for every head to share. "--vertex-ids" (the creator's
+    // heads) gives each --morph head's vertices a second UV set holding their index in the
+    // game's mesh, (index % 1024, index / 1024) (exact even as half floats), since the .glb lists
+    // them in another order: the face sliders' data is in the game's (FacesCommand).
     public static int Run(string packagePath, string outPath, string[] args)
     {
         List<string> meshPaths = new List<string>();
@@ -70,6 +73,7 @@ public static class MeshCommand
         bool sounds = false;
         bool clipsOnly = false;
         bool tints = false;
+        bool vertexIds = false;
         string sharedTextures = null;
         string vfx = null;
         int maxTexture = 0;
@@ -81,6 +85,8 @@ public static class MeshCommand
                 clipsOnly = true;
             else if (args[i] == "--tints")
                 tints = true;
+            else if (args[i] == "--vertex-ids")
+                vertexIds = true;
             else if (args[i] == "--shared-textures" && i + 1 < args.Length)
                 sharedTextures = args[++i];
             else if (args[i] == "--max-texture" && i + 1 < args.Length)
@@ -149,6 +155,8 @@ public static class MeshCommand
         }
 
         List<BoneOffset> faceBones = new List<BoneOffset>();
+        // The --morph heads, by part name, when their vertices carry their indices (--vertex-ids).
+        HashSet<string> idParts = new HashSet<string>(StringComparer.Ordinal);
         for (int m = 0; m < morphs.Count; m++)
         {
             ExportEntry export = FindExport(pcc, morphs[m], "BioMorphFace");
@@ -180,6 +188,8 @@ public static class MeshCommand
                 }
             }
             parts.Add((morph.m_oBaseHead.ObjectName.Instanced, head));
+            if (vertexIds)
+                idParts.Add(morph.m_oBaseHead.ObjectName.Instanced);
             faceBones.AddRange(morph.BoneOffsets);
             if (morph.HairMesh != null)
                 parts.Add((morph.m_oHairMesh.ObjectName.Instanced, morph.HairMesh));
@@ -253,7 +263,7 @@ public static class MeshCommand
                 extras["morph_bones"] = MorphBones(partTargets.Values.SelectMany(t => t));
             if (extras.Count > 0)
                 armature.Extras = extras;
-            return Write(outPath, skeleton, clipsOnly ? [] : parts, armature, joints, textures, sharedTextures, partTargets);
+            return Write(outPath, skeleton, clipsOnly ? [] : parts, armature, joints, textures, sharedTextures, partTargets, idParts);
         }
         finally
         {
@@ -314,13 +324,22 @@ public static class MeshCommand
 
     private static int Write(string outPath, MergedSkeleton skeleton, List<(string Name, SkeletalMesh Mesh)> parts,
         NodeBuilder armature, NodeBuilder[] joints, TextureCache textures, string sharedTextures = null,
-        Dictionary<string, List<(string Name, MorphTarget Target)>> partTargets = null)
+        Dictionary<string, List<(string Name, MorphTarget Target)>> partTargets = null, HashSet<string> idParts = null)
     {
         SceneBuilder scene = new SceneBuilder();
         scene.AddNode(armature);
 
+        // The parts whose vertices carry their indices: each one's builder and the index of
+        // every vertex it holds.
+        List<(string Name, IMeshBuilder<MaterialBuilder> Builder, VertexIndex Index)> indexed = new List<(string, IMeshBuilder<MaterialBuilder>, VertexIndex)>();
         foreach ((string name, SkeletalMesh mesh) in parts)
-            scene.AddSkinnedMesh(BuildMesh(name, mesh, skeleton, textures, partTargets?.GetValueOrDefault(name)), Matrix4x4.Identity, joints);
+        {
+            VertexIndex index = idParts?.Contains(name) == true ? new VertexIndex() : null;
+            IMeshBuilder<MaterialBuilder> builder = BuildMesh(name, mesh, skeleton, textures, partTargets?.GetValueOrDefault(name), index);
+            if (index != null)
+                indexed.Add((name, builder, index));
+            scene.AddSkinnedMesh(builder, Matrix4x4.Identity, joints);
+        }
         // No meshes (--clips-only): the skin still needs one to import as a Skeleton3D.
         if (parts.Count == 0)
             scene.AddSkinnedMesh(LevelBuilder.SkeletonPlaceholder("Clips"), Matrix4x4.Identity, joints);
@@ -345,14 +364,72 @@ public static class MeshCommand
                 PadMorphTargets(model, mesh, targets.Count);
             }
         }
+        foreach ((string name, IMeshBuilder<MaterialBuilder> builder, VertexIndex index) in indexed)
+            AddVertexIds(model, name, builder, index);
         string dds = DdsTextures.Convert(model);
         OutputFiles.Write(outPath, temporary => model.SaveGLB(temporary, Program.GlbSettings));
         Console.WriteLine($"Wrote {outPath} ({skeleton.Bones.Count} bones; {dds}).");
         return 0;
     }
 
+    // Each vertex's index in a mesh's LOD 0, found again from a built vertex: the builder stores
+    // vertices with their normals and weights normalized, so they're found by position and UV
+    // (exact), the nearest normal telling apart the few that share both.
+    internal sealed class VertexIndex
+    {
+        private readonly Dictionary<(Vector3, Vector2), List<(int Index, Vector3 Normal)>> _byPlace = new();
+
+        public void Add(VERTEX vertex, int index)
+        {
+            (Vector3, Vector2) key = (vertex.Geometry.Position, vertex.Material.TexCoord);
+            if (!_byPlace.TryGetValue(key, out List<(int, Vector3)> list))
+                _byPlace[key] = list = new List<(int, Vector3)>();
+            list.Add((index, vertex.Geometry.Normal));
+        }
+
+        public int Find(VERTEX vertex)
+        {
+            List<(int Index, Vector3 Normal)> list = _byPlace[(vertex.Geometry.Position, vertex.Material.TexCoord)];
+            return list.MaxBy(e => Vector3.Dot(e.Normal, vertex.Geometry.Normal)).Index;
+        }
+    }
+
+    // Gives the part's primitives a TEXCOORD_1 of each vertex's index in the game's mesh
+    // (--vertex-ids). The written primitives keep the builder's primitives and vertex order,
+    // which is checked by position.
+    private static void AddVertexIds(SharpGLTF.Schema2.ModelRoot model, string name, IMeshBuilder<MaterialBuilder> builder, VertexIndex index)
+    {
+        SharpGLTF.Schema2.Mesh mesh = model.LogicalMeshes.Single(m => m.Name == name);
+        List<IReadOnlyList<IVertexBuilder>> built = builder.Primitives.Select(p => p.Vertices).Where(v => v.Count > 0).ToList();
+        if (built.Count != mesh.Primitives.Count)
+            throw new InvalidOperationException($"{name}: {built.Count} built primitives, {mesh.Primitives.Count} written");
+        for (int p = 0; p < built.Count; p++)
+        {
+            SharpGLTF.Schema2.MeshPrimitive primitive = mesh.Primitives[p];
+            IList<Vector3> positions = primitive.GetVertexAccessor("POSITION").AsVector3Array();
+            if (positions.Count != built[p].Count)
+                throw new InvalidOperationException($"{name}: primitive {p} has {positions.Count} vertices, built {built[p].Count}");
+            Vector2[] ids = new Vector2[positions.Count];
+            for (int v = 0; v < ids.Length; v++)
+            {
+                VERTEX vertex = (VERTEX)built[p][v];
+                if (vertex.Geometry.Position != positions[v])
+                    throw new InvalidOperationException($"{name}: primitive {p} vertex {v} was written out of order");
+                int id = index.Find(vertex);
+                ids[v] = new Vector2(id % 1024, id / 1024);
+            }
+            byte[] data = new byte[ids.Length * 8];
+            System.Runtime.InteropServices.MemoryMarshal.AsBytes(ids.AsSpan()).CopyTo(data);
+            SharpGLTF.Schema2.Accessor accessor = model.CreateAccessor();
+            accessor.SetVertexData(model.UseBufferView(data), 0, ids.Length, SharpGLTF.Schema2.DimensionType.VEC2, SharpGLTF.Schema2.EncodingType.FLOAT, false);
+            primitive.SetVertexAccessor("TEXCOORD_1", accessor);
+        }
+        Console.WriteLine($"{name}: vertex ids on {built.Sum(b => b.Count)} vertices.");
+    }
+
+    // "index", when given, gets each vertex's index in the mesh's LOD 0.
     internal static IMeshBuilder<MaterialBuilder> BuildMesh(string name, SkeletalMesh mesh, MergedSkeleton skeleton, TextureCache textures,
-        List<(string Name, MorphTarget Target)> morphTargets = null)
+        List<(string Name, MorphTarget Target)> morphTargets = null, VertexIndex index = null)
     {
         StaticLODModel lod = mesh.LODModels[0];
         GPUSkinVertex[] verts = lod.VertexBufferGPUSkin.VertexData;
@@ -397,7 +474,10 @@ public static class MeshCommand
 
         VERTEX[] vertexCache = new VERTEX[verts.Length];
         for (int v = 0; v < verts.Length; v++)
+        {
             vertexCache[v] = MakeVertex(verts[v], chunkOf[v], positions[v], normals[v], tangents[v], jointOf);
+            index?.Add(vertexCache[v], v);
+        }
 
         CheckBindPose(name, vertexCache, skeleton);
 
@@ -524,7 +604,7 @@ public static class MeshCommand
     // A section's triangle count. Some ME1 meshes (the hair HMF_HIR_Cte_MDL in the Wards' pawns)
     // read with junk in the count's high bits (331249 = 0x50DF1 for 3569 = 0xDF1 triangles), which
     // runs past the index buffer; their low 16 bits are the real count.
-    private static int SectionTriangles(string name, SkelMeshSection section, int indexCount)
+    internal static int SectionTriangles(string name, SkelMeshSection section, int indexCount)
     {
         long available = (indexCount - (long)section.BaseIndex) / 3;
         if (section.NumTriangles <= available)
@@ -536,7 +616,7 @@ public static class MeshCommand
     }
 
     // LEX keeps the index buffer as ushorts; with 4-byte indices each index is a (low, high) pair.
-    private static uint[] ReadIndices(StaticLODModel lod)
+    internal static uint[] ReadIndices(StaticLODModel lod)
     {
         ushort[] raw = lod.IndexBuffer;
         if (lod.DataTypeSize != 4)

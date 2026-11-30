@@ -122,6 +122,7 @@ public static class Program
                 "shaders" when args.Length >= 3 => ShadersCommand.Run(args[1], args[2..]),
                 "2da" when args.Length >= 3 => TableCommand.Run(args[1], args[2]),
                 "creator" when args.Length >= 2 => CreatorCommand.Run(args[1..]),
+                "faces" when args.Length >= 4 => FacesCommand.Run(args[1..]),
                 "conversation" when args.Length >= 3 => ConversationCommand.Run(args[1], args[2]),
                 "isb" when args.Length >= 2 => IsbCommand.Run(args[1], args.Length >= 3 && args[2] != "-" ? args[2] : null,
                     args.Length >= 4 ? args[3] : null),
@@ -190,6 +191,11 @@ public static class Program
                   Harvests every BioMorphFace in the games' level packages (LE1 BIOA_*, LE2 and
                   LE3 BioD_*) with its users and their colors, plus the quarian suits, into the
                   creator's heads.json (an existing file's "exclude" list is kept).
+
+              faces <parts.json> <species> <out.bin> [--check <parts folder>]
+                  Writes the species' face sliders' data (every curated head's shape against
+                  ME1's base head, FacesCommand.cs); --check compares each head rebuilt from it
+                  with its exported .glb.
 
               manifest <characters.json|weapons.json|levels.json|powers.json|canon.json|props.json|glyphs.json|parts.json> <game root> <out folder> [--only <id>,...] [--lanes <n>]
                   Exports every entry of the manifest (character or weapon models, levels with their
