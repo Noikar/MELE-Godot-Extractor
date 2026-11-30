@@ -255,14 +255,21 @@ public static class ManifestCommand
                     args.AddRange(["--borrow-clip", Corner(clip, "min"), Corner(clip, "max")]);
             }
         }
-        if (LevelCommand.Run(Path.Combine(outDir, id + ".glb"), args.ToArray(), steps, laterSteps: musicIds.Length > 0 ? 1 : 0) != 0)
+        // LE2/LE3 interactive music: { "<id>": "<WwiseEvent path>@<package>" } (the title's LE3 theme).
+        string[] wwiseMusic = entry.TryGetProperty("wwise_music", out JsonElement wwise)
+            ? wwise.EnumerateObject().Select(m => $"{m.Name}={m.Value.GetString()}").ToArray()
+            : [];
+        bool anyMusic = musicIds.Length > 0 || wwiseMusic.Length > 0;
+        if (LevelCommand.Run(Path.Combine(outDir, id + ".glb"), args.ToArray(), steps, laterSteps: anyMusic ? 1 : 0) != 0)
             throw new InvalidOperationException("level export returned an error");
 
-        if (musicIds.Length > 0)
+        if (anyMusic)
         {
             steps.Next("Music");
-            if (MusicCommand.Run(outDir, musicIds) != 0)
+            if (musicIds.Length > 0 && MusicCommand.Run(outDir, musicIds) != 0)
                 throw new InvalidOperationException("music export returned an error");
+            if (wwiseMusic.Length > 0 && MusicCommand.RunWwise(outDir, wwiseMusic) != 0)
+                throw new InvalidOperationException("Wwise music export returned an error");
         }
     }
 }

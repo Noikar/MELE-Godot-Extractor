@@ -53,6 +53,22 @@ public static partial class ShaderBaker
     // Below this, a material has no highlight worth a map.
     private const float MinSpecular = 0.004f;
     private const int MaxSpecularSize = 1024;
+    // A camera-facing glint in a base pass (the eyes' fake lens highlight: pow(lens · H, 300) on
+    // ME1's and ME2's turians, 500 on every krogan, H halfway between the camera and the normal)
+    // lit the whole lens white with the camera straight down the normal. A base pass that reads
+    // the camera also runs from cameras tilted 30° and 45° to either side (H 15° and 22.5° off,
+    // where the glint is gone), the darker side of each tilt kept, and each texel is capped at
+    // a little over the straight-on value those two predict (CapToViews). Gentle view-dependent
+    // shading falls off as sin² of the tilt (ME3's (N·V)² on a turian's eye: 2·f(30°) − f(45°) =
+    // f(0) exactly), so it keeps its straight-on value; a glint drops out.
+    private static readonly Vector3[] TiltedCameras =
+    [
+        new Vector3(0.5f, 0f, MathF.Sqrt(0.75f)),
+        new Vector3(-0.5f, 0f, MathF.Sqrt(0.75f)),
+        new Vector3(MathF.Sqrt(0.5f), 0f, MathF.Sqrt(0.5f)),
+        new Vector3(-MathF.Sqrt(0.5f), 0f, MathF.Sqrt(0.5f)),
+    ];
+    private const float ViewCapScale = 1.1f, ViewCapOffset = 0.004f;
 
     public static Result Bake(IMEPackage pcc, ExportEntry material, Dictionary<string, ExportEntry> textures,
         Dictionary<string, Vector3> colors, Dictionary<string, float> scalars, int maxSize, out string failure,
@@ -240,6 +256,8 @@ public static partial class ShaderBaker
             }
         }
 
+        // Only shaders that read the camera run from the tilted cameras too (CapToViews).
+        bool viewDependent = compiled.CameraRegisters.Length > 0;
         if (compiled.Wide != null)
         {
             Parallel.For(0, height, ParallelLimits.Options, () => new WideMachine(compiled), (y, _, machine) =>
@@ -247,15 +265,40 @@ public static partial class ShaderBaker
                 // The lit color is the last run's (ambient 1), the emissive the first's.
                 int lit = machine.Runs - 1;
                 Span<float> u = stackalloc float[Lanes];
+                // The tilted cameras' darker emissive and lit color per tilt, by lane.
+                Span<Vector4> nearEmit = stackalloc Vector4[Lanes], nearLit = stackalloc Vector4[Lanes];
+                Span<Vector4> farEmit = stackalloc Vector4[Lanes], farLit = stackalloc Vector4[Lanes];
                 for (int x0 = 0; x0 < width; x0 += Lanes)
                 {
                     // Lanes past the edge repeat its last texel and are dropped.
                     for (int lane = 0; lane < Lanes; lane++)
                         u[lane] = (Math.Min(x0 + lane, width - 1) + 0.5f) / width;
                     machine.SetUv(Vector256.Create<float>(u), Vector256.Create((y + 0.5f) / height));
+                    if (viewDependent)
+                    {
+                        for (int tilt = 0; tilt < TiltedCameras.Length; tilt++)
+                        {
+                            machine.SetCamera(TiltedCameras[tilt]);
+                            machine.Run();
+                            for (int lane = 0; lane < Lanes; lane++)
+                            {
+                                FoldTilted(tilt, machine.Color(0, lane), ref nearEmit[lane], ref farEmit[lane]);
+                                FoldTilted(tilt, machine.Color(lit, lane), ref nearLit[lane], ref farLit[lane]);
+                            }
+                        }
+                        machine.SetCamera(Vector3.UnitZ);
+                    }
                     machine.Run();
                     for (int lane = 0; lane < Lanes && x0 + lane < width; lane++)
-                        Store(x0 + lane, y, !machine.Kept(lane), machine.Color(0, lane), machine.Color(lit, lane), machine.Normal(lit, lane));
+                    {
+                        Vector4 emit = machine.Color(0, lane), litColor = machine.Color(lit, lane);
+                        if (viewDependent)
+                        {
+                            emit = CapToViews(emit, nearEmit[lane], farEmit[lane]);
+                            litColor = CapToViews(litColor, nearLit[lane], farLit[lane]);
+                        }
+                        Store(x0 + lane, y, !machine.Kept(lane), emit, litColor, machine.Normal(lit, lane));
+                    }
                 }
                 return machine;
             }, _ => { });
@@ -268,6 +311,20 @@ public static partial class ShaderBaker
                 {
                     Vector2 uv = new Vector2((x + 0.5f) / width, (y + 0.5f) / height);
                     bool discarded = !machine.Run(uv, out Vector4 emit, out Vector4 lit, out Vector4 viewNormal);
+                    if (viewDependent)
+                    {
+                        Vector4 nearEmit = default, nearLit = default, farEmit = default, farLit = default;
+                        for (int tilt = 0; tilt < TiltedCameras.Length; tilt++)
+                        {
+                            machine.SetCamera(TiltedCameras[tilt]);
+                            machine.Run(uv, out Vector4 sideEmit, out Vector4 sideLit, out Vector4 _);
+                            FoldTilted(tilt, sideEmit, ref nearEmit, ref farEmit);
+                            FoldTilted(tilt, sideLit, ref nearLit, ref farLit);
+                        }
+                        machine.SetCamera(Vector3.UnitZ);
+                        emit = CapToViews(emit, nearEmit, farEmit);
+                        lit = CapToViews(lit, nearLit, farLit);
+                    }
                     Store(x, y, discarded, emit, lit, viewNormal);
                 }
                 return machine;
@@ -421,6 +478,30 @@ public static partial class ShaderBaker
         (Vector3 across, Vector3 tilted) = SpecularCameras(n);
         machine.RunLit(uv, n, n, across, tilted, out Vector4 full, out Vector4 none, out Vector4 partial);
         return SolveSpecular(full, none, partial);
+    }
+
+    // A straight-on color capped at a little over what the 30° (near) and 45° (far) cameras'
+    // darker sides predict for it (TiltedCameras); alpha stays the straight-on run's.
+    private static Vector4 CapToViews(Vector4 straight, Vector4 near, Vector4 far)
+    {
+        // Never below the 30° view itself: the prediction only corrects for the falloff.
+        Vector3 predicted = Vector3.Max(near.AsVector3() * 2f - far.AsVector3(), near.AsVector3());
+        Vector3 cap = predicted * ViewCapScale + new Vector3(ViewCapOffset);
+        return new Vector4(Vector3.Min(straight.AsVector3(), cap), straight.W);
+    }
+
+    // The tilted runs' darker side per tilt, folded in one run at a time (TiltedCameras' order:
+    // the two 30° cameras, then the two 45° ones).
+    private static void FoldTilted(int tilt, Vector4 color, ref Vector4 near, ref Vector4 far)
+    {
+        if (tilt == 0)
+            near = color;
+        else if (tilt == 1)
+            near = Vector4.Min(near, color);
+        else if (tilt == 2)
+            far = color;
+        else
+            far = Vector4.Min(far, color);
     }
 
     // The cameras across the normal and at PowerCosine to it (the first run's is the normal).
@@ -1544,6 +1625,13 @@ public static partial class ShaderBaker
             _o = new Vector4[8];
             _savedR = new Vector4[_r.Length];
             _savedO = new Vector4[_o.Length];
+        }
+
+        // The tangent-space camera vector (TEXCOORD6) Run uses from now on.
+        public void SetCamera(Vector3 camera)
+        {
+            foreach (int register in _shader.CameraRegisters)
+                _v[register] = new Vector4(camera, 0f);
         }
 
         // Runs the shader at one UV with ambient at 0 (emit) and at 1 (lit, and the normal);

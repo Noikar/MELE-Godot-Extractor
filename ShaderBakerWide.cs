@@ -609,6 +609,18 @@ public static partial class ShaderBaker
             }
         }
 
+        // The camera vector (x, y, z, 0) for every lane, for the base pass's tilted runs.
+        public void SetCamera(Vector3 camera)
+        {
+            foreach (int register in _shader.CameraRegisters)
+            {
+                _inputs[4 * register] = Vector256.Create(camera.X);
+                _inputs[4 * register + 1] = Vector256.Create(camera.Y);
+                _inputs[4 * register + 2] = Vector256.Create(camera.Z);
+                _inputs[4 * register + 3] = Vector256<float>.Zero;
+            }
+        }
+
         public void SetVariant(int run, Vector256<float> x, Vector256<float> y, Vector256<float> z, Vector256<float> w)
         {
             _variants[4 * run] = x;

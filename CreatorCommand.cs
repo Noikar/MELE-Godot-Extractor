@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Numerics;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
@@ -88,17 +90,35 @@ public static class CreatorCommand
                 if (slider != null)
                     list.Add(slider);
             }
-            Bio2DA defaults = Table(tables, sex.Defaults);
-            Bio2DA presets = Table(tables, sex.Presets);
+            // LE1's premades are face codes in its config, the first the iconic Shepard (the
+            // default; never a premade). ME1's PregeneratedHeads tables and Default row are the
+            // fallback: their skin tones index ME1's original, shorter list, so in LE1's
+            // 28-row table they all land on the darkest five.
+            List<string> codeOrder = CodeOrder(sliders);
+            string[] codes = PresetCodes(sex.Presets.Replace("Heads", "HeadCodes"));
+            JsonObject defaultValues;
             JsonArray presetList = new JsonArray();
-            for (int r = 0; r < presets.RowCount; r++)
-                presetList.Add(new JsonObject { ["label"] = presets[r, Column(presets, "Label")].DisplayableValue, ["values"] = Values(presets, r) });
+            if (codes.Length > 0)
+            {
+                defaultValues = DecodeFaceCode(codes[0], codeOrder, list);
+                foreach (string code in codes.Skip(1))
+                    presetList.Add(new JsonObject { ["label"] = code, ["values"] = DecodeFaceCode(code, codeOrder, list) });
+            }
+            else
+            {
+                Console.WriteLine($"  {sex.Name}: no face codes in Coalesced_INT.bin; using ME1's tables.");
+                Bio2DA defaults = Table(tables, sex.Defaults);
+                Bio2DA presets = Table(tables, sex.Presets);
+                defaultValues = Values(defaults, RowOf(defaults, "Default"));
+                for (int r = 0; r < presets.RowCount; r++)
+                    presetList.Add(new JsonObject { ["label"] = presets[r, Column(presets, "Label")].DisplayableValue, ["values"] = Values(presets, r) });
+            }
             sexes[sex.Name] = new JsonObject
             {
                 ["frame"] = sex.Frame,
                 ["head"] = head,
                 ["sliders"] = list,
-                ["default"] = Values(defaults, RowOf(defaults, "Default")),
+                ["default"] = defaultValues,
                 ["presets"] = presetList,
             };
             Console.WriteLine($"{sex.Name}: {list.Count} sliders, {presetList.Count} presets, {textures.Written} textures ({textures.Missing} missing).");
@@ -250,6 +270,83 @@ public static class CreatorCommand
                 values[table.ColumnNames[c]] = value;
         }
         return values;
+    }
+
+    // ---------------------------------------------------------------
+    // FACE CODES
+    // ---------------------------------------------------------------
+
+    // Morph sliders step in 30ths, as ME1's tables store them (0.966667 = 29 / 30).
+    private const float MorphSteps = 30f;
+
+    // LE1's own premades for one config property (MalePregeneratedHeadCodes), from
+    // Coalesced_INT.bin: every value is an FString (an int32 length prefix, then UTF-16 with a
+    // terminating null) right after its property's name.
+    private static string[] PresetCodes(string property)
+    {
+        string path = Program.ResolvePackage("ME1/Coalesced_INT.bin");
+        if (!File.Exists(path))
+            return [];
+        string text = Encoding.Unicode.GetString(File.ReadAllBytes(path));
+        return Regex.Matches(text, Regex.Escape(property) + @"\0..([0-9A-Za-z]+)\0", RegexOptions.Singleline)
+            .Select(m => m.Groups[1].Value).ToArray();
+    }
+
+    // The sliders in a face code's order (BioSFHandler_NewCharacter.UpdateCode walks the front
+    // end's categories, then each one's sliders): categories in the order their first slider
+    // appears in the table, each with its sliders in row order.
+    private static List<string> CodeOrder(Bio2DA sliders)
+    {
+        int label = Column(sliders, "Label");
+        int category = Column(sliders, "Category");
+        List<string> categories = new List<string>();
+        for (int r = 0; r < sliders.RowCount; r++)
+        {
+            string name = sliders[r, category]?.DisplayableValue ?? "";
+            if (!categories.Contains(name))
+                categories.Add(name);
+        }
+        List<string> order = new List<string>();
+        foreach (string name in categories)
+        {
+            for (int r = 0; r < sliders.RowCount; r++)
+            {
+                if ((sliders[r, category]?.DisplayableValue ?? "") == name)
+                    order.Add(sliders[r, label]?.DisplayableValue ?? "");
+            }
+        }
+        return order;
+    }
+
+    // A face code's slider values in our shape (a notch, or a morph's 0-1), decoded as
+    // ApplyNewCode does: dots skipped, "1"-"9" are 0-8, letters 9 on with "O" left out, clamped
+    // to the slider's range. Sliders with no table (not in `list`) are skipped.
+    private static JsonObject DecodeFaceCode(string code, List<string> order, JsonArray list)
+    {
+        string chars = code.Replace(".", "");
+        JsonObject values = new JsonObject();
+        for (int i = 0; i < order.Count && i < chars.Length; i++)
+        {
+            JsonObject slider = list.OfType<JsonObject>().FirstOrDefault(s => (string)s["id"] == order[i]);
+            if (slider == null)
+                continue;
+            int value = FaceCodeValue(chars[i]);
+            if ((string)slider["kind"] == "morph")
+                values[order[i]] = MathF.Round(Math.Min(value, (int)MorphSteps) / MorphSteps, 6);
+            else
+                values[order[i]] = Math.Min(value, ((JsonArray)slider["rows"]).Count - 1);
+        }
+        return values;
+    }
+
+    private static int FaceCodeValue(char c)
+    {
+        char upper = char.ToUpperInvariant(c);
+        if (upper >= '1' && upper <= '9')
+            return upper - '1';
+        if (upper >= 'A' && upper <= 'Z')
+            return upper - 'A' + 9 - (upper > 'O' ? 1 : 0);
+        return 0;
     }
 
     private static int RowOf(Bio2DA table, string label)

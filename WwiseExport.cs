@@ -135,12 +135,255 @@ public static class WwiseExport
         return new JsonObject { ["layers"] = layerJson };
     }
 
+    // Interactive music (LE3's menu theme, Wwise_Main_Menu_Streaming.Play_mus_main_menu): the
+    // event plays a MusicPlaylistContainer whose items loop one MusicSegment, whose one
+    // MusicTrack plays a streamed source trimmed to the segment. Writes <outDir>/<name>.wav and
+    // returns its music.json entry: { file, loop, loop_exit (s: the segment's last marker, its
+    // exit cue, where the next pass starts), loop_end (s: the segment's end, where the tail of
+    // the last pass stops), fade_in / fade_out (s: the playlist's segment-to-itself transition,
+    // the new pass's fade in and the old one's fade out), volume (linear) }.
+    //
+    // LEX parses none of the music objects, so these read v134's layouts directly:
+    //   MusicTrack: flags u8, sources u32 × (plugin u32, stream type u8, source u32, size u32,
+    //     bits u8), playlist u32 × (track u32, source u32, event u32, play at f64, begin trim
+    //     f64, end trim f64 (negative), source duration f64), ...
+    //   MusicSegment: ... children u32 × id u32, grid period f64, grid offset f64, tempo f32,
+    //     beats u8, beat value u8, meter flag u8, stingers u32 × 24 bytes, duration f64,
+    //     markers u32 × (id u32, position f64, name length u32, name).
+    //   MusicPlaylistContainer: ... transition rules (each: sources u32 × id, destinations u32 ×
+    //     id, source rule (time s32 ms, curve u32, offset s32, sync u32, cue filter u32, play
+    //     post-exit u8), destination rule (time s32 ms, ...)), ..., playlist items at the end,
+    //     u32 × 30 bytes (segment u32, item u32, children u32, type s32, loop s16 (0 = forever),
+    //     loop min s16, loop max s16, weight u32, avoid repeat u16, use weight u8, shuffle u8).
+    public static JsonObject ExportMusic(string packagePath, string eventPath, string outDir, string name)
+    {
+        IMEPackage pcc = EntryScope.OpenShared(packagePath)
+            ?? throw new FileNotFoundException($"{Path.GetFileName(packagePath)} is missing from the install.");
+        ExportEntry wwiseEvent = pcc.Exports.FirstOrDefault(e => e.ClassName == "WwiseEvent" && e.InstancedFullPath == eventPath)
+            ?? throw new InvalidDataException($"no WwiseEvent {eventPath} in {Path.GetFileName(packagePath)}");
+        Library library = Load(packagePath);
+        if (library.Objects.GetValueOrDefault(EventId(wwiseEvent)) is not WwiseBankParsed.Event wevent)
+            throw new InvalidDataException($"{eventPath} is in no loaded bank");
+        WwiseBankParsed.HIRCObject playlist = wevent.EventActions
+            .Select(id => library.Objects.GetValueOrDefault(id) as WwiseBankParsed.EventAction)
+            .Where(action => action != null && action.ActionType.ToString().StartsWith("Play"))
+            .Select(action => library.Objects.GetValueOrDefault(action.ReferencedObjectID))
+            .FirstOrDefault(o => o?.Type == HIRCType.MusicPlaylistContainer)
+            ?? throw new InvalidDataException($"{eventPath} plays no music playlist");
+        byte[] list = playlist.unparsed;
+
+        // The playlist's items, read back from its end: the first leaf (a segment) and its loop.
+        int count = 0, itemsAt = -1;
+        for (int n = 1; n <= 64 && list.Length - 4 - n * 30 >= 0; n++)
+        {
+            if (BitConverter.ToUInt32(list, list.Length - 4 - n * 30) == n)
+            {
+                (count, itemsAt) = (n, list.Length - n * 30);
+                break;
+            }
+        }
+        if (itemsAt < 0)
+            throw new InvalidDataException($"{eventPath}: the playlist's items weren't found");
+        uint segmentId = 0;
+        short loops = 1;
+        for (int i = 0; i < count; i++)
+        {
+            int at = itemsAt + i * 30;
+            if (BitConverter.ToInt32(list, at + 12) == -1)
+            {
+                segmentId = BitConverter.ToUInt32(list, at);
+                loops = BitConverter.ToInt16(list, at + 16);
+                break;
+            }
+        }
+        Segment main = ReadSegment(library, segmentId, eventPath);
+
+        // The segment-to-itself transition: the old pass's fade out, the new one's fade in, and
+        // the transition segment played between them, if the rule has one (LE3's theme: a 17.6 s
+        // bridge; source rule 21 bytes, destination rule 26, then the transition object: enabled
+        // u8, and when set: segment u32, fade in (time s32 ms, curve u32, offset s32), fade out
+        // (the same), play pre-entry u8, play post-exit u8).
+        // Each fade's curve is Wwise's AkCurveInterpolation (CurveNames); a loopback recording
+        // of LE3's menu (2026-11-29) matched the theme's Log3 fade-out as gain 1 - x³ and the
+        // others as linear gain, each starting at the exit cue (the offsets didn't show).
+        double fadeOutMs = 0.0, fadeInMs = 0.0;
+        uint fadeOutCurve = CurveLinear, fadeInCurve = CurveLinear;
+        JsonObject bridge = null;
+        byte[] selfRule = [.. BitConverter.GetBytes(1u), .. BitConverter.GetBytes(segmentId), .. BitConverter.GetBytes(1u), .. BitConverter.GetBytes(segmentId)];
+        int ruleAt = IndexOf(list, selfRule);
+        Segment between = null;
+        double bridgeInMs = 0.0, bridgeOutMs = 0.0;
+        uint bridgeInCurve = CurveLinear, bridgeOutCurve = CurveLinear;
+        if (ruleAt >= 0)
+        {
+            fadeOutMs = BitConverter.ToInt32(list, ruleAt + 16);
+            fadeOutCurve = BitConverter.ToUInt32(list, ruleAt + 16 + 4);
+            fadeInMs = BitConverter.ToInt32(list, ruleAt + 16 + 21);
+            fadeInCurve = BitConverter.ToUInt32(list, ruleAt + 16 + 21 + 4);
+            int transitionAt = ruleAt + 16 + 21 + 26;
+            if (list[transitionAt] != 0)
+            {
+                between = ReadSegment(library, BitConverter.ToUInt32(list, transitionAt + 1), eventPath);
+                bridgeInMs = BitConverter.ToInt32(list, transitionAt + 5);
+                bridgeInCurve = BitConverter.ToUInt32(list, transitionAt + 9);
+                bridgeOutMs = BitConverter.ToInt32(list, transitionAt + 17);
+                bridgeOutCurve = BitConverter.ToUInt32(list, transitionAt + 21);
+            }
+        }
+
+        // The container's volume (its node base's props).
+        float volumeDb = 0f;
+        int propsAt = 1 + 1 + 1 + 1 + 4 + 4 + 1;
+        int props = list[propsAt];
+        for (int i = 0; i < props; i++)
+        {
+            if (list[propsAt + 1 + i] == PropVolume)
+                volumeDb = BitConverter.ToSingle(list, propsAt + 1 + props + i * 4);
+        }
+
+        Directory.CreateDirectory(outDir);
+        string file = name + ".wav";
+        main.Write(library, packagePath, Path.Combine(outDir, file), eventPath);
+        Console.WriteLine($"{name}: {eventPath} -> {main}, loops {(loops == 0 ? "forever" : loops.ToString())}, "
+            + $"fades in {fadeInMs / 1000.0:0.##} s / out {fadeOutMs / 1000.0:0.##} s, {volumeDb:0.#} dB");
+        if (between != null)
+        {
+            // The bridge: played from the main segment's exit cue, the main one again from its own.
+            string bridgeFile = name + "_bridge.wav";
+            between.Write(library, packagePath, Path.Combine(outDir, bridgeFile), eventPath);
+            Console.WriteLine($"{name}: bridge {between}, fades in {bridgeInMs / 1000.0:0.##} s / out {bridgeOutMs / 1000.0:0.##} s");
+            bridge = new JsonObject
+            {
+                ["file"] = bridgeFile,
+                ["loop_exit"] = Math.Round(between.ExitMs / 1000.0, 4),
+                ["loop_end"] = Math.Round(between.EndMs / 1000.0, 4),
+                ["fade_in"] = bridgeInMs / 1000.0,
+                ["fade_in_curve"] = CurveName(bridgeInCurve),
+                ["fade_out"] = bridgeOutMs / 1000.0,
+                ["fade_out_curve"] = CurveName(bridgeOutCurve),
+            };
+        }
+        JsonObject entry = new()
+        {
+            ["file"] = file,
+            ["loop"] = loops == 0,
+            ["loop_exit"] = Math.Round(main.ExitMs / 1000.0, 4),
+            ["loop_end"] = Math.Round(main.EndMs / 1000.0, 4),
+            ["fade_in"] = fadeInMs / 1000.0,
+            ["fade_in_curve"] = CurveName(fadeInCurve),
+            ["fade_out"] = fadeOutMs / 1000.0,
+            ["fade_out_curve"] = CurveName(fadeOutCurve),
+            ["volume"] = MathF.Pow(10f, volumeDb / 20f),
+        };
+        if (bridge != null)
+            entry["bridge"] = bridge;
+        return entry;
+    }
+
+    // Wwise's fade curves (AkCurveInterpolation), by id.
+    private const uint CurveLinear = 4;
+    private static readonly string[] CurveNames = ["log3", "sine", "log1", "inv_s", "linear", "s", "exp1", "sine_recip", "exp3", "constant"];
+
+    private static string CurveName(uint curve) => curve < CurveNames.Length ? CurveNames[curve] : "linear";
+
+    // One music segment: its track's streamed source and trims, its length and exit cue.
+    private sealed class Segment
+    {
+        public uint Id;
+        public uint Source;
+        public double BeginTrimMs;
+        public double EndTrimMs;
+        public double SourceMs;
+        public double DurationMs;
+        public double ExitMs;
+
+        // The segment's end in the file (the file starts at the source's beginning).
+        public double EndMs => DurationMs + BeginTrimMs;
+
+        public void Write(Library library, string packagePath, string path, string eventPath)
+        {
+            byte[] wem = WemOf(library, Source, packagePath)
+                ?? throw new InvalidDataException($"{eventPath}: media {Source} wasn't found");
+            Decode(wem, path);
+        }
+
+        public override string ToString() => $"segment {Id}, media {Source} ({SourceMs / 1000.0:0.##} s, trimmed "
+            + $"{BeginTrimMs / 1000.0:0.##}/{EndTrimMs / 1000.0:0.##} s), exit cue {ExitMs / 1000.0:0.###} s, end {DurationMs / 1000.0:0.###} s";
+    }
+
+    private static Segment ReadSegment(Library library, uint segmentId, string eventPath)
+    {
+        if (library.Objects.GetValueOrDefault(segmentId) is not { Type: HIRCType.MusicSegment } segment)
+            throw new InvalidDataException($"{eventPath}: segment {segmentId} isn't in a loaded bank");
+
+        // The segment's track: the music track naming the segment as its parent.
+        WwiseBankParsed.HIRCObject track = library.Objects.Values.FirstOrDefault(o => o.Type == HIRCType.MusicTrack
+            && IndexOf(o.unparsed, BitConverter.GetBytes(segmentId)) >= 0)
+            ?? throw new InvalidDataException($"{eventPath}: segment {segmentId} has no track");
+        byte[] trackData = track.unparsed;
+        int sources = (int)BitConverter.ToUInt32(trackData, 1);
+        int itemAt = 5 + sources * 14 + 4;
+        Segment result = new()
+        {
+            Id = segmentId,
+            Source = BitConverter.ToUInt32(trackData, 5 + 5),
+            BeginTrimMs = BitConverter.ToDouble(trackData, itemAt + 20),
+            EndTrimMs = BitConverter.ToDouble(trackData, itemAt + 28),
+            SourceMs = BitConverter.ToDouble(trackData, itemAt + 36),
+        };
+
+        // The segment's children (its track), then its meter, stingers, duration, and markers.
+        byte[] segmentData = segment.unparsed;
+        int childrenAt = IndexOf(segmentData, [.. BitConverter.GetBytes(1u), .. BitConverter.GetBytes(track.ID)]);
+        if (childrenAt < 0)
+            throw new InvalidDataException($"{eventPath}: segment {segmentId}'s children weren't found");
+        int cursor = childrenAt + 8 + 8 + 8 + 4 + 1 + 1 + 1;
+        cursor += 4 + (int)BitConverter.ToUInt32(segmentData, cursor) * 24;
+        result.DurationMs = BitConverter.ToDouble(segmentData, cursor);
+        cursor += 8;
+        int markers = (int)BitConverter.ToUInt32(segmentData, cursor);
+        cursor += 4;
+        result.ExitMs = result.DurationMs;
+        for (int i = 0; i < markers; i++)
+        {
+            result.ExitMs = BitConverter.ToDouble(segmentData, cursor + 4);
+            cursor += 16 + (int)BitConverter.ToUInt32(segmentData, cursor + 12);
+        }
+        return result;
+    }
+
+    private static int IndexOf(byte[] data, byte[] pattern)
+    {
+        if (data == null)
+            return -1;
+        for (int i = 0; i + pattern.Length <= data.Length; i++)
+        {
+            if (data.AsSpan(i, pattern.Length).SequenceEqual(pattern))
+                return i;
+        }
+        return -1;
+    }
+
     // The `wwise <pcc> <filter>` inspection command: each matching event's tree, with each
     // sound's media and where it is.
     public static int Describe(string packagePath, string filter)
     {
         IMEPackage pcc = EntryScope.OpenShared(packagePath);
         Library library = Load(packagePath);
+        // "#refs:<id>": every unparsed HIRC object whose bytes name that id (a segment's tracks).
+        if (filter.StartsWith("#refs:") && uint.TryParse(filter[6..], out uint refId))
+        {
+            byte[] pattern = BitConverter.GetBytes(refId);
+            foreach (WwiseBankParsed.HIRCObject o in library.Objects.Values.Where(o => o.ID != refId && IndexOf(o.unparsed, pattern) >= 0))
+                PrintNode(library, o.ID, "", packagePath);
+            return 0;
+        }
+        // "#<id>": one HIRC object by id (a music segment or track a playlist names).
+        if (filter.StartsWith('#') && uint.TryParse(filter[1..], out uint objectId))
+        {
+            PrintNode(library, objectId, "", packagePath);
+            return 0;
+        }
         foreach (ExportEntry e in pcc.Exports.Where(e => e.ClassName == "WwiseEvent"
             && e.InstancedFullPath.Contains(filter, StringComparison.OrdinalIgnoreCase)))
         {
@@ -171,7 +414,15 @@ public static class WwiseExport
     {
         if (!library.Nodes.TryGetValue(id, out Node node))
         {
-            Console.WriteLine($"{indent}{id}: not parsed");
+            // Interactive music (segments, tracks, playlists) and the like: the type and raw bytes.
+            if (library.Objects.GetValueOrDefault(id) is { } raw)
+            {
+                Console.WriteLine($"{indent}{raw.Type} {id}: not parsed");
+                if (raw.unparsed != null)
+                    Console.WriteLine($"{indent}  {BitConverter.ToString(raw.unparsed)}");
+            }
+            else
+                Console.WriteLine($"{indent}{id}: not in any loaded bank");
             return;
         }
         string media = node.Type == HIRCType.SoundSXFSoundVoice

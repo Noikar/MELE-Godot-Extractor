@@ -113,6 +113,7 @@ public static class Program
                 "manifest" when args.Length >= 4 => ManifestCommand.Run(args[1], args[3], args[4..]),
                 "extract" when args.Length >= 3 => ExtractCommand.Run(args[2]),
                 "music" when args.Length >= 3 => MusicCommand.Run(args[1], args[2..]),
+                "wwise-music" when args.Length >= 3 => MusicCommand.RunWwise(args[1], args[2..]),
                 "exports" when args.Length >= 2 => ExportsCommand.Run(args[1], args.Length >= 3 ? args[2] : null),
                 "props" when args.Length >= 3 => PropsCommand.Run(args[1], args[2]),
                 "texture" when args.Length >= 4 => TextureCommand.Run(args[1], args[2], args[3], args.Contains("--dds")),
@@ -206,6 +207,11 @@ public static class Program
                   Exports Mass Effect 1's area music by MusicID (the names its music volumes
                   carry, e.g. Wards): <out folder>/<musicid>.ogg, as stored in the game's ISACT
                   bank, plus music.json with each track's loop, fade times, and volume.
+
+              wwise-music <out folder> <id>=<WwiseEvent path>@<package>...
+                  Exports LE2/LE3 interactive music (a playlist looping one segment, e.g.
+                  me3_title=Wwise_Main_Menu_Streaming.Play_mus_main_menu@ME3/SFXGame.pcc):
+                  <out folder>/<id>.wav, merged into music.json with its loop points and fades.
 
               locate
                   Prints "FOUND <path>" for each Legendary Edition install found through Steam

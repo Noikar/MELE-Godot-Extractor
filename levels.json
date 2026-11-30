@@ -1,6 +1,15 @@
 {
-  "version": 35,
+  "version": 36,
   "levels": [
+    {
+      "id": "title",
+      "label": "Title screen",
+      "map": "Title",
+      "note": "Not a map: the login screen's backdrop (TitleBackdrop). ME1's main-menu scene, EntryMenu.pcc: the planet (GXM10_Planet01) with its corona, the moon, the star backdrop, and the nebula card. Its BioSunActor (the sun's lens flares) and its pawns (ME1's own creator) are skipped. Music: LOSVigil (Vigil, ME1's menu music; a queue of two samples), and LE3's menu theme (wwise_music) for the title, with the bridge segment its loop plays between passes.",
+      "music": ["LOSVigil"],
+      "wwise_music": { "me3_title": "Wwise_Main_Menu_Streaming.Play_mus_main_menu@ME3/SFXGame.pcc" },
+      "packages": ["ME1/EntryMenu.pcc"]
+    },
     {
       "id": "wards",
       "label": "Citadel Wards",
