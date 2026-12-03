@@ -69,45 +69,57 @@ COUPLED = 0.9
 
 # Labels for merged sliders, by species and the slider's id (its primary part's), where the
 # primary part's own label doesn't say what the whole does.
-MERGED_LABELS: dict[str, dict[str, str]] = {}
+MERGED_LABELS: dict[str, dict[str, str]] = {
+    "turian": {"eyes_1": "Eye protrusion", "mouth_1": "Mouth protrusion"},
+    "salarian": {"eyes_1": "Eye height", "eyes_2": "Eye protrusion", "eyes_3": "Eye spacing"},
+    "krogan": {"mouth_1": "Snout length", "mouth_2": "Snout drop", "mouth_3": "Snout width"},
+    "asari": {"eyes_1": "Eye protrusion"},
+}
 
-# The labels per species, region, and kept component, named from the contact sheets. A component without one is "<Region> <n>". A label
-# starting with "-" flips the slider, so its name reads left to right (more is wider, longer,
-# higher).
+# The labels per species, region, and kept component, named for what each does at its maximum
+# (relabeled 2026-12-03 from measured moves per region and the contact sheets, after the
+# merges). A component without one is "<Region> <n>". A label starting with "-" flips the
+# slider, so its name reads left to right (more is wider, longer, higher); a flip changes the
+# sign of saved values, LIMITS, AUDITED, and face_sexes.json's shapes for that slider. Merged
+# sliders take their name from MERGED_LABELS and their sign from their primary part's label
+# here; a merged-away component's label isn't shown.
 LABELS: dict[str, dict[str, list[str]]] = {
     "turian": {
-        "brow": ["Brow ridge", "Brow height", "Brow center", "Forehead plate"],
-        "eyes": ["Eye depth", "Eye spacing"],
-        "cheeks": ["Cheekbones", "Cheeks 2", "Cheek fullness"],
-        "nose": ["Nose plate length", "Nose tip width", "Nose ridge", "Nose width"],
-        "mandibles": ["Mandible length", "Mandible spread", "-Mandible flare"],
-        "mouth": ["Mouth protrusion", "Mouth plate drop", "-Mouth width"],
+        "brow": ["Brow ridge", "Brow height", "Brow overhang", "Forehead height"],
+        "eyes": ["Eye protrusion", "Eye spacing"],
+        "cheeks": ["Cheekbones", "Cheek width", "Cheek fullness", "Cheek hollows"],
+        "nose": ["Nose plate length", "Nose tip height", "Nose tip length", "Nose width"],
+        "mandibles": ["Mandible length", "Mandible droop", "-Mandible flare"],
+        "mouth": ["Mouth protrusion", "Mouth plate drop", "Mouth width"],
         "jaw": ["Chin"],
         "crest": ["Crest length", "Crest rise"],
     },
     "salarian": {
         "brow": ["Brow ridge", "Brow height", "Brow width"],
-        "eyes": ["Eye size", "Eye openness", "Eye spacing"],
-        "cheeks": ["Cheekbones", "Cheek fullness", "Cheek width"],
-        "nose": ["Nose ridge", "Nose bridge", "Nose width"],
-        "mouth": ["Mouth width", "Lip fullness"],
-        "jaw": ["Jaw width"],
-        "crest": ["Horn sweep", "Horn height", "-Horn curl"],
+        "eyes": ["-Eye height", "Eye protrusion", "Eye spacing"],
+        "cheeks": ["Cheekbones", "Cheek fullness", "Cheek width", "Cheek fullness", "Cheekbone height"],
+        "nose": ["Nose ridge", "Nose bridge", "Nose width", "-Nose width"],
+        "mouth": ["Snout length", "Mouth height", "Mouth width", "-Overbite"],
+        "jaw": ["Chin length", "-Chin projection", "Chin fullness", "Chin shape"],
+        "crest": ["Horn sweep", "Horn height", "-Horn spread"],
     },
     "krogan": {
-        "brow": ["Brow ridge"],
-        "eyes": ["Eye size"],
-        "jaw": ["Jowls"],
-        "crest": ["Headplate size", "-Headplate spikes"],
+        "brow": ["Brow drop", "Brow projection", "Brow height", "Brow width"],
+        "eyes": ["Eye bulge", "Eye height", "Eye spacing"],
+        "cheeks": ["Cheek width", "Cheek spread", "Cheek drop", "Cheek lift", "Deep-set eyes"],
+        "nose": ["Snout 1", "Snout 2", "Nose droop", "Snout 4"],
+        "mouth": ["Snout length", "Snout drop", "Snout width", "Lip curl", "Lower lip"],
+        "jaw": ["Jowls", "Chin depth", "Chin projection"],
+        "crest": ["Headplate size", "-Headplate spikes", "Headplate flare", "Headplate shape"],
     },
     "asari": {
-        "brow": ["Brow ridge", "Brow height"],
-        "eyes": ["Eye size", "Eye openness"],
-        "cheeks": ["Cheek fullness", "Cheekbones"],
-        "nose": ["Nose size", "Nose bridge"],
-        "mouth": ["Lip fullness", "Mouth width"],
-        "jaw": ["-Jaw width"],
-        "crest": ["Crest width"],
+        "brow": ["Brow ridge", "Brow height", "Brow arch", "Brow width"],
+        "eyes": ["Eye protrusion", "Eye height", "Eye spacing", "Eye size", "Eye bulge"],
+        "cheeks": ["Cheek fullness", "Cheek drop", "Cheek width", "Upper cheek width", "Cheek shape"],
+        "nose": ["Nose length", "Nose projection", "Nose tip", "Nose width", "Nostrils"],
+        "mouth": ["Lip fullness", "Mouth drop", "Mouth width"],
+        "jaw": ["Jaw width", "Chin width"],
+        "crest": ["Crest length", "Crest width"],
     },
 }
 
@@ -138,6 +150,15 @@ LIMITS: dict[str, dict[str, tuple[float | str | None, float | str | None]]] = {
         "crest_2": (None, 3.61),
     },
     "salarian": {
+        # Picked in the creator on 2026-12-03, with the eyeballs following their lids: lowered past its
+        # floor, Eye height opens a dark gap under the eyes (with the others at 0; combined with
+        # more Eye protrusion it starts sooner, which S3's envelope covers), and Eye spacing looks
+        # goofy past its ends. Eye height's pick was made before its flip (as "Eye size" +0.53).
+        "eyes_1": (-0.53, None),
+        "eyes_3": (-2.0, 0.73),
+        # The jaw sliders move the upper lip too; past these, Overbite misaligns the lips (picked as
+        # "Mouth 4" -3.18 / +1.84 before its flip).
+        "mouth_4": (-1.84, 3.18),
         # Something inside pokes out under the jaw past here (the clipping audit's renders; the
         # audit itself only measures the eyes).
         "jaw_1": (None, 1.74),

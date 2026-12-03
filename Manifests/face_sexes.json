@@ -23,7 +23,7 @@
      { "label": "Narrow", "skin_from": "turian_me3_turian_soldier_face2_a8e6",
        "shape": {"cheeks_1": -1.5, "nose_4": -1.5, "nose_2": -1.2, "mandibles_2": -1.5, "brow_2": 1.0, "spur_length": 0.25} },
      { "label": "Sharp brow", "skin_from": "turian_me1_sta30_amb_csec03_cd49",
-       "shape": {"brow_1": 1.0, "eyes_1": -0.8, "mandibles_3": 1.0, "mouth_3": -1.0, "crest_2": -1.2} }
+       "shape": {"brow_1": 1.0, "eyes_1": -0.8, "mandibles_3": 1.0, "mouth_3": 1.0, "crest_2": -1.2} }
     ]
    }
   },
