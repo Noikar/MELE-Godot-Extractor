@@ -6,13 +6,19 @@
 # plates sink into his cheeks, and that overlap slides from face to face). A triangle is seen
 # when some camera around the head (VIEWS) faces it with nothing in between. Against the NPCs'
 # real faces (made by artists, so what they show is allowed):
-#   - revealed: the area (square millimeters) of triangles no NPC face shows that this shape shows (one part poking
-#     through another, an eyeball out of its lids, a mouth's inside);
-#   - covered: the area of triangles every NPC face shows that this shape hides (a lip swallowed
-#     by the nose, a brow sunk behind the eye plates);
+#   - revealed: the area (square millimeters) of triangles around the eyes (SCOPE) no NPC face
+#     shows that this shape shows (a lid pulled off its eyeball, the socket behind it);
+#   - covered: the area of triangles around the eyes every NPC face shows that this shape hides
+#     (a lid swallowed by the brow);
 #   - eye: the share of the eyeballs' area that's seen (sunk into the socket, or bulging);
-#   - flipped and collapsed: the area of seen triangles whose normal turns past 90 degrees from
-#     the average face's, or that shrink below a tenth of their area there.
+#   - poke: the share of the eyeballs' area no NPC face shows that this shape shows (an eyeball
+#     through its lid);
+#   - flipped and collapsed: the area of seen triangles anywhere whose normal turns past 90
+#     degrees from the average face's, or that shrink below a tenth of their area there.
+# Revealed and covered stay around the eyes because elsewhere they flagged only harmless things
+# (2026-12-02's visual pass: the mouth's inside through the gaps, a krogan's cheek creases turning,
+# an asari's crest strands overlapping); the one clipping found away from the eyes, a salarian's
+# jaw, is judged from renders.
 # A shape fails when a measure goes past what the NPCs' faces show among themselves (each
 # against all the others: calibrate).
 #
@@ -49,6 +55,12 @@ PAIR_STEPS = 13
 RANDOM_FACES = 2000
 # Square millimeters any area measure may move by without failing (a 3 mm patch).
 NOISE = 10.0
+# The share of the eyeballs' area the poke measure may move by (about a triangle).
+EYE_NOISE = 0.01
+# The regions whose revealed and covered area counts (a triangle counts when they hold half of it).
+SCOPE = ("eyes", "brow")
+# How far past the NPCs' extremes the seen share of the eyeballs may go, in their spread.
+EYE_MARGIN = 1.5
 
 
 def view_directions() -> np.ndarray:
@@ -87,6 +99,9 @@ class Audit:
         eyeball = max(eye_sections, key=lambda s: len(faces.sections[s]))
         self.eyeball = section == eyeball
         self.normal0, self.area0 = self._normals(self.average)
+        # The triangles whose revealed and covered area counts.
+        scope = masks[[names.index(n) for n in SCOPE if n in names]].sum(axis=0)
+        self.scope = scope[self.triangles].mean(axis=1) >= 0.5
         # What the NPCs' faces show, set by calibrate (seen_by: per triangle, how many show it).
         self.seen_by = np.zeros(len(self.triangles), np.int32)
         self.seen_count = 0
@@ -127,8 +142,8 @@ class Audit:
             seen_by, count = self.seen_by, self.seen_count
         # The eyeballs have their own measure (their triangles are large: a lid moving a
         # millimeter covers several).
-        never = (seen_by == 0) & ~self.eyeball
-        always = (seen_by == count) & ~self.eyeball
+        never = (seen_by == 0) & ~self.eyeball & self.scope
+        always = (seen_by == count) & ~self.eyeball & self.scope
         seen = self.seen(points, never | always | self.eyeball)
         normal, area = self._normals(points)
         solid = (seen_by > 0) & (self.area0 > 1e-12)
@@ -138,6 +153,7 @@ class Audit:
             "revealed": round(float(area[never & seen].sum()) * 1e6, 2),
             "covered": round(float(area[always & ~seen].sum()) * 1e6, 2),
             "eye": round(float(area[self.eyeball & seen].sum() / max(area[self.eyeball].sum(), 1e-12)), 4),
+            "poke": round(float(area[self.eyeball & seen & (seen_by == 0)].sum() / max(area[self.eyeball].sum(), 1e-12)), 4),
             "flipped": round(float(self.area0[flipped].sum()) * 1e6, 2),
             "collapsed": round(float(self.area0[collapsed].sum()) * 1e6, 2),
         }
@@ -146,21 +162,25 @@ class Audit:
 def bounds(calibration: dict) -> dict:
     """What a shape may show: past what most NPC faces show against the others (the 95th
     percentile: a few NPC faces are odd ones out), with some room and at least NOISE square
-    millimeters; the eye's share between the NPCs' extremes."""
+    millimeters (EYE_NOISE of the eyeballs for poke); the eye's share between the NPCs' extremes
+    and EYE_MARGIN of their spread. Narrower flagged turian brows that read fine: a turian
+    eyeball is a few big triangles, so its seen share jumps in steps of about 0.014. An eyeball
+    through its lid is the poke measure."""
     faces = list(calibration["faces"].values())
     eye = [f["eye"] for f in faces]
     spread = max(eye) - min(eye)
 
-    def typical(key: str) -> float:
-        return round(1.25 * float(np.percentile([f[key] for f in faces], 95)) + NOISE, 2)
+    def typical(key: str, noise: float = NOISE) -> float:
+        return round(1.25 * float(np.percentile([f[key] for f in faces], 95)) + noise, 4)
 
     return {key: typical(key) for key in ("revealed", "covered", "flipped", "collapsed")} | {
-        "eye": [round(min(eye) - 0.1 * spread, 4), round(max(eye) + 0.1 * spread, 4)],
+        "poke": typical("poke", EYE_NOISE),
+        "eye": [round(min(eye) - EYE_MARGIN * spread, 4), round(max(eye) + EYE_MARGIN * spread, 4)],
     }
 
 
 def failures(result: dict, limit: dict) -> list[str]:
-    reasons = [k for k in ("revealed", "covered", "flipped", "collapsed") if result[k] > limit[k]]
+    reasons = [k for k in ("revealed", "covered", "poke", "flipped", "collapsed") if result[k] > limit[k]]
     if not limit["eye"][0] <= result["eye"] <= limit["eye"][1]:
         reasons.append("eye sunk" if result["eye"] < limit["eye"][0] else "eye bulging")
     return reasons

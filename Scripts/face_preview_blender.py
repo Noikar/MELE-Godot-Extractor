@@ -101,6 +101,11 @@ DIRECTIONS = {
     "profile": Vector((0, 1, 0)),
     "three_quarter": Vector((math.cos(math.radians(40)), math.sin(math.radians(40)), 0.15)),
     "top": Vector((0.25, 0, 1)),
+    # The audit's other cameras (face_audit.VIEWS): the other side, from below, from behind.
+    "other_profile": Vector((0, -1, 0)),
+    "low": Vector((0.64, 0.64, -0.42)),
+    "low_back": Vector((-0.64, 0.64, -0.42)),
+    "back": Vector((-0.7, 0.7, 0.15)),
 }
 
 for f in range(len(frames)):

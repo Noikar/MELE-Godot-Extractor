@@ -27,7 +27,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from face_data import MANIFESTS_DIR, Faces, faces_path, load_regions, region_masks  # noqa: E402
+from face_data import MANIFESTS_DIR, Faces, eyeball_rings, faces_path, follow_lids, load_regions, region_masks  # noqa: E402
 
 PROJECT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
 SPECIES = ["turian", "salarian", "krogan", "asari"]
@@ -120,9 +120,11 @@ NPC = "npc"
 LIMITS: dict[str, dict[str, tuple[float | str | None, float | str | None]]] = {
     "turian": {
         "brow_1": (None, 0.98),
-        "eyes_1": (-1.61, 0.16),
-        "eyes_2": (-0.27, None),
-        "cheeks_3": (-4.76, 0.96),
+        # The eye sliders' picks were dropped in 0.59.0.21: made before the eyeballs followed their
+        # lids, they were tighter than needed; the eyes now take NPC_CAPPED and AUDITED until they're
+        # picked again.
+        "cheeks_2": (-2.78, None),
+        "cheeks_3": (-3.84, 0.96),
         "nose_1": (-1.78, None),
         "nose_4": (-2.26, 3.40),
         "mandibles_1": (None, 2.28),
@@ -135,11 +137,38 @@ LIMITS: dict[str, dict[str, tuple[float | str | None, float | str | None]]] = {
         "crest_1": (NPC, NPC),
         "crest_2": (None, 3.61),
     },
+    "salarian": {
+        # Something inside pokes out under the jaw past here (the clipping audit's renders; the
+        # audit itself only measures the eyes).
+        "jaw_1": (None, 1.74),
+    },
+}
+
+# Regions whose sliders never pass the most extreme NPC (the eyes break easily, and there's
+# little room in the head).
+NPC_CAPPED = ("eyes",)
+
+# Each slider's clean interval alone, from face_audit.py's singles (0.59.0.21, eyeballs following
+# their lids), rounded inward; None where nothing failed. Rerun the audit and refresh these when
+# the sliders or the measures change.
+AUDITED: dict[str, dict[str, tuple[float | None, float | None]]] = {
+    "turian": {"brow_1": (-2.56, 1.95), "eyes_1": (-1.65, 2.16), "eyes_2": (-4.19, None), "nose_1": (-2.9, None),
+               "mandibles_3": (None, 2.65), "mouth_1": (None, 3.39), "mouth_2": (-3.47, None)},
+    "salarian": {"eyes_2": (-3.08, None), "eyes_3": (-3.12, 2.0), "cheeks_3": (-2.47, 3.05), "cheeks_4": (-2.99, 5.06),
+                 "cheeks_5": (-3.21, None), "mouth_1": (-4.18, 2.59), "mouth_2": (-2.95, None), "jaw_3": (-3.04, 2.76),
+                 "crest_2": (-2.88, None)},
+    "krogan": {"brow_1": (-2.95, None), "brow_2": (-1.92, 1.93), "brow_3": (-1.86, 2.4), "brow_4": (None, 2.15),
+               "eyes_1": (-2.32, 1.08), "eyes_2": (None, 0.95), "eyes_3": (-1.51, 3.14), "cheeks_5": (-3.86, None),
+               "crest_1": (-2.28, None)},
+    "asari": {"eyes_1": (-1.89, None), "brow_2": (None, 1.78), "brow_3": (None, 3.15), "eyes_2": (-1.16, None),
+              "eyes_3": (-2.06, None), "eyes_5": (None, 1.54), "cheeks_1": (None, 2.95), "cheeks_4": (None, 3.64),
+              "crest_1": (None, 2.16)},
 }
 
 
-def limited(species: str, slider_id: str, low: float, high: float, score: np.ndarray) -> tuple[float, float]:
-    """A slider's range after LIMITS (score: every head's value, final sign)."""
+def limited(species: str, slider_id: str, region: str, low: float, high: float, score: np.ndarray) -> tuple[float, float]:
+    """A slider's range after LIMITS, then NPC_CAPPED and AUDITED, which only narrow it (score:
+    every head's value, final sign)."""
     floor, ceiling = LIMITS.get(species, {}).get(slider_id, (None, None))
     if floor == NPC:
         low = float(score.min())
@@ -149,6 +178,13 @@ def limited(species: str, slider_id: str, low: float, high: float, score: np.nda
         high = float(score.max())
     elif ceiling is not None:
         high = float(ceiling)
+    if region in NPC_CAPPED:
+        low, high = max(low, float(score.min())), min(high, float(score.max()))
+    clean_low, clean_high = AUDITED.get(species, {}).get(slider_id, (None, None))
+    if clean_low is not None:
+        low = max(low, clean_low)
+    if clean_high is not None:
+        high = min(high, clean_high)
     return low, high
 
 
@@ -306,7 +342,7 @@ def species_sliders(faces: Faces, regions: dict, report: bool) -> dict:
         first = members[0]
         included = np.logical_and.reduce([m["included"] for m in members])
         low, high = RANGE_SCALE * float(score[included].min()), RANGE_SCALE * float(score[included].max())
-        low, high = limited(faces.species, first["id"], low, high, score[included])
+        low, high = limited(faces.species, first["id"], first["region"], low, high, score[included])
         label = MERGED_LABELS.get(faces.species, {}).get(first["id"], first["label"]) if len(members) > 1 else first["label"]
         sliders.append({
             "id": first["id"],
@@ -330,7 +366,8 @@ def species_sliders(faces: Faces, regions: dict, report: bool) -> dict:
 
 def slider_shape(faces: Faces, names: list[str], masks: np.ndarray, slider: dict) -> np.ndarray:
     """A slider's vertex change per unit, rebuilt from its parts as the game does: per part, its
-    region's mask times the heads' drawn changes weighed by its coefficients."""
+    region's mask times the heads' drawn changes weighed by its coefficients; then the eyeballs
+    go where their lids put them (face_data.follow_lids)."""
     total = np.zeros_like(faces.base, dtype=np.float64)
     for part in slider["parts"]:
         change = np.zeros_like(faces.base, dtype=np.float64)
@@ -339,6 +376,9 @@ def slider_shape(faces: Faces, names: list[str], masks: np.ndarray, slider: dict
             if coefficient:
                 change += coefficient * faces.drawn[h]
         total += masks[names.index(part["region"])][:, None] * change
+    if not hasattr(faces, "eyeball_rings"):
+        faces.eyeball_rings = eyeball_rings(faces, load_regions()["species"][faces.species])
+    follow_lids(total, faces.eyeball_rings)
     return total.astype(np.float32)
 
 

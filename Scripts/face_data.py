@@ -184,3 +184,45 @@ def region_masks(faces: Faces, species_regions: dict) -> tuple[list[str], np.nda
         masks[:, rigid] = 0.0
         masks[names.index(region), rigid] = 1.0
     return names, masks
+
+
+def eyeball_rings(faces: Faces, species_regions: dict) -> list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
+    """Per eye, what holds the eyeball in its lids (face_regions.json "eyeballs"): its vertices,
+    its ring (the vertices of the other drawn sections within "ring" meters of it on the average
+    face: the lids' rims, and a krogan's deep socket), and both as offsets from the ring's middle
+    on the average face. Empty when the species lists no eyeballs.
+
+    The NPC faces' eyeballs sit where their rings put them: moved with the ring's middle and
+    scaled by its spread, they land within 0.3-0.8 mm of each NPC's own (median), so the sliders
+    place them that way too (follow_lids)."""
+    setting = species_regions.get("eyeballs")
+    if not setting:
+        return []
+    average = faces.base.astype(np.float64) + faces.drawn.mean(axis=0, dtype=np.float64)
+    section = faces.section_of()
+    eyeball = np.flatnonzero(section == int(setting["section"]))
+    rigid = {int(k) for k in species_regions.get("rigid_sections", {})} | {int(setting["section"])}
+    others = np.flatnonzero((section >= 0) & ~np.isin(section, list(rigid)))
+    rings = []
+    # One eye a side of the face (Z = 0).
+    for side in (1.0, -1.0):
+        ball = eyeball[average[eyeball, 2] * side > 0.0]
+        nearest = np.full(len(others), np.inf)
+        for b in ball:
+            nearest = np.minimum(nearest, np.linalg.norm(average[others] - average[b], axis=1))
+        ring = others[nearest < float(setting["ring"])]
+        middle = average[ring].mean(axis=0)
+        rings.append((ball, ring, average[ring] - middle, average[ball] - middle))
+    return rings
+
+
+def follow_lids(unit: np.ndarray, rings: list) -> None:
+    """Replaces each eyeball's change in a slider's unit (or any linear change) with where its
+    ring puts it: the ring's mean move plus its spread's change (the least-squares uniform scale
+    about its middle) times the eyeball's offset from that middle. Linear in the change, so units
+    still add up."""
+    for ball, ring, ring_offsets, ball_offsets in rings:
+        delta = unit[ring].astype(np.float64)
+        move = delta.mean(axis=0)
+        scale = float((ring_offsets * (delta - move)).sum() / (ring_offsets * ring_offsets).sum())
+        unit[ball] = move + scale * ball_offsets
