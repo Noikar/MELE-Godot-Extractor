@@ -1,6 +1,6 @@
 {
  "version": 1,
- "note": "The other sex's heads (alien-face-sliders.md, chunks 3-4): each a base head (parts.json \"base\") that the male sliders move through its variant in the faces file and the male skin dresses through its UV map (FaceSexes.cs), plus its own sliders, default, and premades. Our numbers only: points in the base head's space (glTF: meters, +X forward, +Y up, +Z the head's right), slider values, swatch picks, and head ids. Read by Scripts/face_sexes.py and the game.",
+ "note": "The other sex's heads (alien-face-sliders.md, chunks 3-4): either a base head of her own (\"base\": a parts.json \"base\" id) that the male sliders move through its variant in the faces file and the male skin dresses through its UV map (FaceSexes.cs), plus her own sliders; or any male head (\"base\": \"male\") with her \"offset\" on top (male slider values plus warps, the same change on every head), the male sliders then her offset's warps on that shape (so they always win), then her own sliders (\"kind\": \"warp\": a warp per unit), male sliders in \"hidden_sliders\" left out, and the frame's male body with \"body_warps\". A warp moves points toward pivot + scale * (point - pivot) + move, or with a \"dome\" ellipsoid those outside it onto it toward its center, by the strength of its soft volume (the regions' ellipsoids; a mirrored copy mirrors pivot and move), each warp after the last; on a head, the eyeballs move whole by the change at their centers, and the game applies the same warps to the face bones' rest positions. Looks are a male donor head's skin (\"skin_from\") or a male head (\"head\"), plus slider values (\"shape\"; on a male head, added to the head's own). Our numbers only: points in the base head's space (glTF: meters, +X forward, +Y up, +Z the head's right), slider values, swatch picks, and head ids. Read by Scripts/face_sexes.py and the game.",
  "species": {
   "turian": {
    "female": {
@@ -24,6 +24,53 @@
        "shape": {"cheeks_1": -1.5, "nose_4": -1.5, "nose_2": -1.2, "mandibles_2": -1.5, "brow_2": 1.0, "spur_length": 0.25} },
      { "label": "Sharp brow", "skin_from": "turian_me1_sta30_amb_csec03_cd49",
        "shape": {"brow_1": 1.0, "eyes_1": -0.8, "mandibles_3": 1.0, "mouth_3": -1.0, "crest_2": -1.2} }
+    ]
+   }
+  },
+  "krogan": {
+   "female": {
+    "base": "male",
+    "frame": "kro",
+    "body": "body_kro_explorer",
+    "body_warps": [
+     { "label": "Smaller hump", "volume": {"center": [-0.2, 1.84, 0.0], "radii": [0.3, 0.26, 0.32], "falloff": 0.08},
+       "pivot": [-0.06, 1.5, 0.0], "scale": [0.82, 0.84, 0.94] }
+    ],
+    "hidden_sliders": ["crest_1", "crest_2", "crest_3"],
+    "sliders": [
+     { "id": "crown_height", "region": "crest", "label": "Crown height", "min": -1.0, "max": 1.0, "kind": "warp",
+       "warp": { "volume": {"center": [0.09, 1.88, 0.0], "radii": [0.3, 0.15, 0.24], "falloff": 0.04},
+         "pivot": [0.1, 1.7, 0.0], "scale": [1.0, 1.12, 1.02] } }
+    ],
+    "offset": {
+     "shape": {"brow_1": 1.0},
+     "warps": [
+      { "label": "Round crown", "volume": {"center": [0.09, 1.88, 0.0], "radii": [0.3, 0.15, 0.24], "falloff": 0.04},
+        "dome": {"center": [0.1, 1.7, 0.0], "radii": [0.225, 0.17, 0.19]} },
+      { "label": "Smaller head", "volume": {"center": [0.15, 1.75, 0.0], "radii": [0.22, 0.2, 0.2], "falloff": 0.06},
+        "pivot": [0.1, 1.62, 0.0], "scale": [0.94, 0.94, 0.94] }
+     ]
+    },
+    "default": { "label": "Default", "head": "krogan_me2_npca_female_15d7", "shape": {} },
+    "premades": [
+     { "label": "Smooth", "head": "krogan_me1_soldier2_9cf2", "shape": {"jaw_1": -1.0, "cheeks_2": -1.0, "crown_height": -0.6} },
+     { "label": "Heavy brow", "head": "krogan_me2_face_biologist_ff72", "shape": {"brow_1": 1.0, "jaw_1": 0.6, "crown_height": 0.7} },
+     { "label": "Broad", "head": "krogan_me3_kro002_soldier1_65ef", "shape": {"jaw_1": 1.0, "nose_2": 1.0, "crown_height": 0.4} },
+     { "label": "Wide-eyed", "head": "krogan_me1_sta60_amb_choras_cust04_1bc6", "shape": {"eyes_1": 1.2, "crown_height": -0.3} }
+    ]
+   }
+  },
+  "salarian": {
+   "female": {
+    "base": "male",
+    "frame": "sal",
+    "body": "body_sal_explorer",
+    "default": { "label": "Default", "head": "salarian_me2_bioface_sal1_95c5", "shape": {} },
+    "premades": [
+     { "label": "Teal", "head": "salarian_me1_soldier4_e34c", "shape": {} },
+     { "label": "Patterned", "head": "salarian_me1_sta20_presidium_sal03_b278", "shape": {} },
+     { "label": "Gray", "head": "salarian_me3_genericsalarian04_face_e5d0", "shape": {} },
+     { "label": "Violet", "head": "salarian_me1_sodier1_ef43", "shape": {} }
     ]
    }
   }

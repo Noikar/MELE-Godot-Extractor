@@ -1,20 +1,28 @@
 # The other sex's heads (plan: alien-face-sliders.md, chunks 3-4): applies Manifests/face_sexes.json
-# to a species' other-sex base head and renders developer sheets. The reference for the game's
-# port (chunk 5):
+# and renders developer sheets. The reference for the game's port (chunk 5). Two kinds:
 #
-#   - Shape: the male sliders carried onto her through her variant in the faces file (each of her
-#     vertices a point on the canonical surface: her change = the weighted canonical changes),
-#     plus her own sliders ("sliders": a "curve" slider lengthens or shortens a part found by its
-#     centerline, e.g. the female turian's cheek spur).
-#   - Skin: a male head's skin drawn through the UV map (FaceSexes.cs): each of her texels shows
-#     the male texture at the UV the map gives for that head's layout. The game recolors the
-#     male skin shader that way; these sheets use the donor's baked albedo (his own colors).
+#   - Her own base head (Female; the female turian, Nyreen's head):
+#       - Shape: the male sliders carried onto her through her variant in the faces file (each
+#         of her vertices a point on the canonical surface: her change = the weighted canonical
+#         changes), plus her own sliders ("sliders": a "curve" slider lengthens or shortens a
+#         part found by its centerline, e.g. the cheek spur).
+#       - Skin: a male head's skin drawn through the UV map (FaceSexes.cs): each of her texels
+#         shows the male texture at the UV the map gives for that head's layout. The game
+#         recolors the male skin shader that way; these sheets use the donor's baked albedo.
+#   - Any male head (FromMale; "base": "male": the female krogan and salarian): the head's own
+#     shape and skin, plus her offset (male slider values and warps: warp_change, computed on
+#     the canonical head and carried onto each head like a slider), plus the look's nudges;
+#     her own sliders ("kind": "warp", e.g. the krogan's crown height); the frame's male body
+#     with her body warps.
 #
-# Needs the species' faces file, UV map, base head, and male heads exported into
+# Needs the species' faces file, the heads (and a UV map or base head) exported into
 # <project>/GameData/parts, numpy, Pillow, and Blender (face_sheets.py):
 #   python face_sexes.py <out folder> [--species turian] [--sex female]
-#       [--donors <head id>,...]   one sheet of the base head in each donor's skin
-#       [--sliders]                every slider's extremes on her base head
+#       (no option)                the default and premades, front, three quarters, profile
+#       [--sliders]                every slider's extremes on her base head (or default head)
+#       [--donors <head id>,...]   her own base head only: one sheet in each donor's skin
+#       [--heads <head id>,...]    from a male head only: each head as the NPC and as her
+#       [--body]                   from a male head only: his body and hers, side by side
 import argparse
 import io
 import json
@@ -25,13 +33,15 @@ import tempfile
 import numpy as np
 from PIL import Image
 
-from face_data import MANIFESTS_DIR, Faces, faces_path, load_regions, region_masks, smoothstep
+from face_data import MANIFESTS_DIR, Faces, faces_path, load_regions, region_masks, smoothstep, volume_strength
 from face_sheets import render
 from make_face_sliders import PROJECT, slider_shape
 
 PARTS = os.path.join(PROJECT, "GameData", "parts")
 # Framing per species: center (glTF) and half size.
-FOCUS = {"turian": np.array([-0.04, 1.74, 0.0, 0.19], np.float32)}
+FOCUS = {"turian": np.array([-0.04, 1.74, 0.0, 0.19], np.float32),
+         "krogan": np.array([0.15, 1.76, 0.0, 0.27], np.float32),
+         "salarian": np.array([0.1, 1.72, 0.0, 0.22], np.float32)}
 
 
 def load_sexes() -> dict:
@@ -185,8 +195,54 @@ def curve_change(points: np.ndarray, slider: dict, value: float) -> np.ndarray:
     return result
 
 
+MIRROR = np.array([1, 1, -1], np.float32)
+
+
+def warp_change(points: np.ndarray, warp: dict) -> np.ndarray:
+    """A warp's change (our own sculpt, e.g. the female krogan's lower headplate): each point
+    moved toward pivot + scale * (point - pivot) + move, by the strength of the warp's soft
+    volume there (face_data.volume_strength). A mirrored volume's copy across Z = 0 mirrors
+    the pivot and the move too, and each point takes the copy on its own side, so the two
+    never add up at the middle."""
+    volume = warp["volume"]
+    pivot = np.array(warp.get("pivot", volume["center"]), np.float32)
+    scale = np.array(warp.get("scale", [1, 1, 1]), np.float32)
+    move = np.array(warp.get("move", [0, 0, 0]), np.float32)
+    result = np.zeros_like(points)
+    sides = [(np.ones(len(points), bool), 0, pivot, move)]
+    if volume.get("mirror"):
+        own = 1 if volume["center"][2] >= 0 else -1
+        on_own = points[:, 2] * own >= 0
+        sides = [(on_own, own, pivot, move), (~on_own, -own, pivot * MIRROR, move * MIRROR)]
+    for side, sign, at, shift in sides:
+        p = points[side]
+        strength = volume_strength(p, volume, sign)
+        target = at + scale * (p - at) + shift
+        if "dome" in warp:
+            # A dome ("center", "radii"): points outside the ellipsoid come onto it along the
+            # line to its center, so spikes and ridges smooth into one round crown.
+            dome = warp["dome"]
+            center = np.array(dome["center"], np.float32)
+            scaled = np.linalg.norm((p - center) / np.array(dome["radii"], np.float32), axis=1)
+            target = np.where((scaled > 1.0)[:, None], center + (p - center) / np.maximum(scaled, 1e-9)[:, None], p)
+        result[side] = strength[:, None] * (target - p)
+    return result
+
+
+def warps_change(points: np.ndarray, warps: list[dict], rigid: list[np.ndarray] | None = None) -> np.ndarray:
+    """Several warps' change, each applied to the points the earlier ones moved. A rigid group
+    (an eyeball's vertices) moves as one by the change at its center, so it keeps its shape."""
+    moved = points.copy()
+    for warp in warps:
+        change = warp_change(moved, warp)
+        for group in rigid or []:
+            change[group] = warp_change(moved[group].mean(axis=0, keepdims=True), warp)
+        moved += change
+    return moved - points
+
+
 class Female:
-    """A species' other-sex base head with the male sliders and her own."""
+    """A species' other-sex base head (the female turian's) with the male sliders and her own."""
 
     def __init__(self, species: str, sex: str):
         self.species, self.sex = species, sex
@@ -235,6 +291,105 @@ class Female:
         return path
 
 
+class FromMale:
+    """A species' other sex made from any male head (the female krogan; the female salarian,
+    whose offset is empty). Her head, in this order:
+      1. the head's own shape plus male slider changes: the look's nudges (added to the head's
+         own values: picking a head sets the sliders to its values) and her offset's "shape";
+      2. her offset's warps, on that shape in the head's own space, so they always win (the
+         krogan's cap flattens whatever plate the head or a slider brings);
+      3. her own sliders ("sliders", "kind": "warp"): value times their warp's change there.
+    Male sliders in "hidden_sliders" aren't offered (the krogan's Headplate ones: the cap
+    replaces the plate). The body is the frame's male armor with "body_warps"."""
+
+    def __init__(self, species: str, sex: str):
+        self.species, self.sex = species, sex
+        self.data = load_sexes()[species][sex]
+        self.faces = Faces(faces_path(PARTS, species))
+        regions = load_regions()["species"][species]
+        self.region_names, self.masks = region_masks(self.faces, regions)
+        with open(os.path.join(MANIFESTS_DIR, "face_sliders.json"), encoding="utf-8") as f:
+            self.male_sliders = json.load(f)["species"][species]["sliders"]
+        self.own_sliders = {s["id"]: s for s in self.data.get("sliders", [])}
+        hidden = set(self.data.get("hidden_sliders", []))
+        self.shown_male = [s for s in self.male_sliders if s["id"] not in hidden]
+        self.rigid_sections = [int(index) for index in regions.get("rigid_sections", {})]
+        self._units: dict[str, np.ndarray] = {}
+
+    def sliders(self) -> list[dict]:
+        return self.shown_male + list(self.own_sliders.values())
+
+    def unit(self, slider_id: str) -> np.ndarray:
+        """A male slider's change per unit, on the canonical head."""
+        if slider_id not in self._units:
+            slider = next(s for s in self.male_sliders if s["id"] == slider_id)
+            mask = self.masks[self.region_names.index(slider["region"])]
+            self._units[slider_id] = slider_shape(self.faces, mask, slider)
+        return self._units[slider_id]
+
+    def carry(self, change: np.ndarray, head: str) -> np.ndarray:
+        """A canonical change on a head's own vertices (LE3's krogan list them in another order)."""
+        indices, weights = self._variant(head)
+        if len(indices) == 0:
+            return change
+        return (change[indices] * weights[:, :, None]).sum(axis=1)
+
+    def _variant(self, head: str) -> tuple[np.ndarray, np.ndarray]:
+        return self.faces.variant_maps[self.faces.variants[self.faces.variant_of[self.faces.ids.index(head)]]]
+
+    def rigid(self, head: str, positions: np.ndarray) -> list[np.ndarray]:
+        """The head's rigid groups in its own order (each eyeball): its vertices carried mostly
+        from a rigid section's, one group per side."""
+        section = self.faces.section_of()
+        inside = np.isin(section, self.rigid_sections).astype(np.float32)
+        indices, weights = self._variant(head)
+        if len(indices):
+            inside = (inside[indices] * weights).sum(axis=1)
+        groups = []
+        for side in (positions[:, 2] >= 0, positions[:, 2] < 0):
+            group = np.nonzero((inside > 0.5) & side)[0]
+            if len(group):
+                groups.append(group)
+        return groups
+
+    def head(self, head: str, nudges: dict[str, float] | None = None, female: bool = True) -> tuple:
+        """A head as her (or with female False, as the male NPC): positions, UVs, triangles, in
+        its own vertex order, and the .glb's path."""
+        path = os.path.join(PARTS, "heads", self.species, head + ".glb")
+        positions, uvs, triangles = head_in_game_order(path)
+        values = {k: v for k, v in (nudges or {}).items() if k not in self.own_sliders}
+        offset = self.data.get("offset", {})
+        if female:
+            for slider_id, value in offset.get("shape", {}).items():
+                values[slider_id] = values.get(slider_id, 0.0) + value
+        change = np.zeros_like(self.faces.base)
+        for slider_id, value in values.items():
+            if value:
+                change += self.unit(slider_id) * value
+        result = positions + self.carry(change, head)
+        if female:
+            rigid = self.rigid(head, result)
+            result = result + warps_change(result, offset.get("warps", []), rigid)
+            for slider_id, value in (nudges or {}).items():
+                if slider_id in self.own_sliders and value:
+                    result = result + value * warps_change(result, [self.own_sliders[slider_id]["warp"]], rigid)
+        return result, uvs, triangles, path
+
+    def body(self, female: bool = True) -> tuple[np.ndarray, np.ndarray]:
+        """The frame's default body in its bind pose (positions, triangles), hers or his."""
+        glb = Glb(os.path.join(PARTS, part_out(self.data["body"])))
+        positions, triangles = [], []
+        for mesh in glb.json["meshes"]:
+            for primitive in mesh["primitives"]:
+                start = sum(len(p) for p in positions)
+                positions.append(glb.accessor(primitive["attributes"]["POSITION"]))
+                triangles.append(glb.accessor(primitive["indices"]).reshape(-1, 3).astype(np.int64) + start)
+        points = np.concatenate(positions)
+        if female:
+            points = points + warps_change(points, self.data.get("body_warps", []))
+        return points, np.concatenate(triangles)
+
+
 def part_out(part_id: str) -> str:
     with open(os.path.join(MANIFESTS_DIR, "parts.json"), encoding="utf-8") as f:
         return next(p["out"] for p in json.load(f)["parts"] if p["id"] == part_id)
@@ -244,20 +399,77 @@ def part_out(part_id: str) -> str:
 # SHEETS
 # ---------------------------------------------------------------
 
+def textured(path: str, folder: str) -> str:
+    """A head .glb's baked skin albedo as a PNG in folder."""
+    out = os.path.join(folder, os.path.basename(path) + ".png")
+    Image.fromarray((skin_albedo(path) * 255).astype(np.uint8)).save(out)
+    return out
+
+
+def male_sheets(args: argparse.Namespace, focus: np.ndarray, work: str, tag: str) -> None:
+    """Sheets of a sex made from the male heads (FromMale)."""
+    female = FromMale(args.species, args.sex)
+    looks = [female.data["default"]] + female.data.get("premades", [])
+    if args.heads:
+        for head in args.heads.split(","):
+            his, uvs, triangles, path = female.head(head, None, False)
+            hers = female.head(head)[0]
+            texture = textured(path, work)
+            render(triangles, [his, hers], ["front", "three_quarter", "profile"], os.path.join(args.out, f"{tag}_{head}.png"),
+                   labels=["NPC", args.sex], size=300, focus=[focus] * 2, uvs=uvs, textures=[texture] * 2)
+    if args.body:
+        frames = []
+        for hers in (False, True):
+            head, _, head_triangles, _ = female.head(looks[0]["head"], None, hers)
+            body, body_triangles = female.body(hers)
+            frames.append(np.concatenate([body, head]))
+        triangles = np.concatenate([body_triangles, head_triangles + len(body)])
+        render(triangles, frames, ["profile", "three_quarter", "front"], os.path.join(args.out, f"{tag}_body.png"), size=420,
+               labels=["male", args.sex], focus=[np.array([0.0, 1.05, 0.0, 1.08], np.float32)] * 2)
+    if args.sliders:
+        frames, labels = [], []
+        for slider in female.sliders():
+            for end in ("min", "max"):
+                positions, _, triangles, _ = female.head(looks[0]["head"], {slider["id"]: slider[end]})
+                frames.append(positions)
+                labels.append(f"{slider['label']} {end}")
+        render(triangles, frames, [args.view], os.path.join(args.out, f"{tag}_sliders.png"), labels=labels,
+               columns=8, size=220, focus=[focus] * len(frames))
+    if not (args.heads or args.body or args.sliders):
+        # The default and the premades, each in its own head's skin. Heads of other meshes
+        # (LE3's krogan) render one at a time, then join into a row.
+        for view in ("front", "three_quarter", "profile"):
+            tiles = []
+            for i, look in enumerate(looks):
+                positions, uvs, triangles, path = female.head(look["head"], look.get("shape"))
+                tile = os.path.join(work, f"{view}_{i}.png")
+                render(triangles, [positions], [view], tile, labels=[look["label"]], size=300, focus=[focus], uvs=uvs,
+                       textures=[textured(path, work)])
+                tiles.append(Image.open(tile).convert("RGB"))
+            sheet = Image.new("RGB", (sum(t.width for t in tiles), tiles[0].height))
+            for i, tile in enumerate(tiles):
+                sheet.paste(tile, (i * tile.width, 0))
+            sheet.save(os.path.join(args.out, f"{tag}_looks_{view}.png"))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("out")
     parser.add_argument("--species", default="turian")
     parser.add_argument("--sex", default="female")
     parser.add_argument("--donors")
+    parser.add_argument("--heads")
+    parser.add_argument("--body", action="store_true")
     parser.add_argument("--sliders", action="store_true")
     parser.add_argument("--view", default="three_quarter")
     args = parser.parse_args()
-    female = Female(args.species, args.sex)
     focus = FOCUS.get(args.species)
     work = tempfile.mkdtemp(prefix="female_")
     tag = f"{args.species}_{args.sex}"
-
+    if load_sexes()[args.species][args.sex]["base"] == "male":
+        male_sheets(args, focus, work, tag)
+        return
+    female = Female(args.species, args.sex)
     if args.donors:
         donors = args.donors.split(",")
         textures = [female.skin(d, work) for d in donors]

@@ -57,7 +57,7 @@ OUTLIER = 5.0
 LABELS: dict[str, dict[str, list[str]]] = {
     "turian": {
         "brow": ["Brow ridge", "Brow height", "Brow center", "Forehead plate"],
-        "eyes": ["Eye depth", "Eye opening"],
+        "eyes": ["Eye depth", "Eye spacing"],
         "cheeks": ["Cheekbones", "Cheek fullness"],
         "nose": ["Nose plate length", "Nose tip width", "Nose ridge", "Nose width"],
         "mandibles": ["Mandible length", "Mandible spread", "-Mandible flare"],
@@ -90,6 +90,46 @@ LABELS: dict[str, dict[str, list[str]]] = {
         "crest": ["Crest width"],
     },
 }
+
+
+# Hand-picked limits per species and slider id (the face slider audit, 2026-12-02: picked in the
+# creator with its editor-only Floor / Ceiling buttons), in the slider's final sign, replacing
+# RANGE_SCALE's ends where they'd look uncanny. "npc" is the most extreme NPC itself (no 1.5x);
+# None keeps the computed end.
+NPC = "npc"
+LIMITS: dict[str, dict[str, tuple[float | str | None, float | str | None]]] = {
+    "turian": {
+        "brow_1": (None, 0.98),
+        "eyes_1": (-1.61, 0.16),
+        "eyes_2": (-0.27, None),
+        "cheeks_2": (-4.76, 0.96),
+        "nose_1": (-1.78, None),
+        "nose_4": (-2.26, 3.40),
+        "mandibles_1": (None, 2.28),
+        "mandibles_2": (-1.65, None),
+        "mandibles_3": (-1.14, None),
+        # The mouth's ends were arbitrary, and helmets are to fit any crest the NPCs have.
+        "mouth_1": (NPC, NPC),
+        "mouth_2": (NPC, NPC),
+        "mouth_3": (NPC, NPC),
+        "crest_1": (NPC, NPC),
+        "crest_2": (None, 3.61),
+    },
+}
+
+
+def limited(species: str, slider_id: str, low: float, high: float, score: np.ndarray) -> tuple[float, float]:
+    """A slider's range after LIMITS (score: every head's value, final sign)."""
+    floor, ceiling = LIMITS.get(species, {}).get(slider_id, (None, None))
+    if floor == NPC:
+        low = float(score.min())
+    elif floor is not None:
+        low = float(floor)
+    if ceiling == NPC:
+        high = float(score.max())
+    elif ceiling is not None:
+        high = float(ceiling)
+    return low, high
 
 
 def vertex_normals(faces: Faces) -> np.ndarray:
@@ -155,8 +195,10 @@ def species_sliders(faces: Faces, regions: dict, report: bool) -> dict:
                 label = label[1:]
                 coefficients, score = -coefficients, -score
                 low, high = -high, -low
+            slider_id = f"{region}_{kept + 1}"
+            low, high = limited(faces.species, slider_id, low, high, score)
             sliders.append({
-                "id": f"{region}_{kept + 1}",
+                "id": slider_id,
                 "region": region,
                 "label": label,
                 "min": round(low, 2),

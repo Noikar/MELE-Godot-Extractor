@@ -125,6 +125,27 @@ def smoothstep(edge0: float, edge1: float, x: np.ndarray) -> np.ndarray:
     return t * t * (3.0 - 2.0 * t)
 
 
+def volume_strength(points: np.ndarray, volume: dict, side: int = 0) -> np.ndarray:
+    """A soft volume's strength at each point (0-1): an ellipsoid ("center", "radii", meters),
+    full inside and fading to nothing over "falloff" meters past its surface; "mirror" adds
+    the copy across Z = 0. side 1 or -1 keeps only the copy on that side of Z = 0 (the
+    original is the side its center is on)."""
+    centers = [np.array(volume["center"], np.float32)]
+    if volume.get("mirror"):
+        centers.append(centers[0] * np.array([1, 1, -1], np.float32))
+    if side:
+        centers = [c for c in centers if (1 if c[2] >= 0 else -1) == side]
+    radii = np.array(volume["radii"], np.float32)
+    result = np.zeros(len(points), np.float32)
+    for center in centers:
+        # Distance outside the ellipsoid, approximately: its scaled radius past 1, in meters
+        # along its smallest radius.
+        scaled = np.linalg.norm((points - center) / radii, axis=1)
+        outside = np.maximum(scaled - 1.0, 0.0) * radii.min()
+        result = np.maximum(result, 1.0 - smoothstep(0.0, volume.get("falloff", 0.02), outside))
+    return result
+
+
 def region_masks(faces: Faces, species_regions: dict) -> tuple[list[str], np.ndarray]:
     """Each region's share of each vertex (R x V), summing to at most 1 per vertex.
 
@@ -144,16 +165,7 @@ def region_masks(faces: Faces, species_regions: dict) -> tuple[list[str], np.nda
     strength = np.zeros((len(regions), len(faces.base)), np.float32)
     for r, region in enumerate(regions):
         for volume in region["volumes"]:
-            centers = [np.array(volume["center"], np.float32)]
-            if volume.get("mirror"):
-                centers.append(centers[0] * np.array([1, 1, -1], np.float32))
-            radii = np.array(volume["radii"], np.float32)
-            for center in centers:
-                # Distance outside the ellipsoid, approximately: its scaled radius past 1, in
-                # meters along its smallest radius.
-                scaled = np.linalg.norm((faces.base - center) / radii, axis=1)
-                outside = np.maximum(scaled - 1.0, 0.0) * radii.min()
-                strength[r] = np.maximum(strength[r], 1.0 - smoothstep(0.0, volume.get("falloff", 0.02), outside))
+            strength[r] = np.maximum(strength[r], volume_strength(faces.base, volume))
     total = strength.sum(axis=0)
     masks = np.where(total > 1.0, strength / np.maximum(total, 1e-9), strength)
 
