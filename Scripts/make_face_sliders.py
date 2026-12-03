@@ -12,9 +12,10 @@
 # way (the plan's pick), and every head's own values are listed, so picking a head sets them.
 #
 # Signs are fixed (positive pushes the region outward on average), so the result is the same
-# on every run. Components whose whole range moves no vertex more than MIN_MOVE are cut, and
-# so are those holding under MIN_SHARE of their region's variance unless they reach MIN_REACH,
-# and those one NPC carries (OUTLIER); each region keeps at most MAX_PER_REGION (MAX_FOR_SPECIES).
+# on every run. Each region keeps its components in order until they hold TARGET_SHARE of its
+# variance, skipping those that barely move anything (MIN_TARGET_MOVE), plus later ones that
+# still move a lot (MIN_REACH, MAX_WANTED); at most MAX_PER_REGION. A head far out on its own
+# (OUTLIER) is left out of its region's components.
 #
 # Run after the faces files are exported into the project's GameData/parts/ (needs numpy):
 #   python Scripts/make_face_sliders.py [--parts <parts folder>] [--report]
@@ -30,26 +31,45 @@ from face_data import MANIFESTS_DIR, Faces, faces_path, load_regions, region_mas
 
 PROJECT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
 SPECIES = ["turian", "salarian", "krogan", "asari"]
-VERSION = 1
+# 2: a slider's "parts" (one per region it moves), for the merged sliders.
+VERSION = 2
 
 # Each slider's range: this times the most extreme NPC's value, either way.
 RANGE_SCALE = 1.5
-MAX_PER_REGION = 4
-# Krogan have only 32 curated heads, and past the third component a region's changes barely
-# show (contact sheets, 2026-11-30).
-MAX_FOR_SPECIES = {"krogan": 3}
-# A component is kept when it holds at least this share of its region's variance (less is one
-# odd NPC, not a way faces differ) and its range moves some vertex at least MIN_MOVE meters.
+# Each region keeps components until its sliders hold TARGET_SHARE of its variance (the shape
+# space plan: at least 90% of how the NPCs differ there), at most MAX_PER_REGION of them.
+TARGET_SHARE = 0.90
+MAX_PER_REGION = 5
+# Past TARGET_SHARE, a component is still kept when its range moves some vertex MIN_REACH (a
+# crest's second way of differing is a few percent of the first's variance but centimeters
+# long), or while the region has fewer than MAX_WANTED sliders when it holds MIN_SHARE of the
+# variance and moves some vertex MIN_MOVE. Components under MIN_SMALL_SHARE are one odd NPC,
+# not a way faces differ.
+MIN_REACH = 0.012
 MIN_SHARE = 0.04
 MIN_MOVE = 0.003
-# A smaller component is still kept when it reaches this far (a crest's second way of
-# differing is a few percent of the first's variance but centimeters long) and holds at least
-# MIN_SMALL_SHARE.
-MIN_REACH = 0.012
 MIN_SMALL_SHARE = 0.005
-# A component whose most extreme NPC lies this many standard deviations out is that one NPC's
-# oddity (asari jaw: one face at 7.3), and its range would pass the game's +-8 check.
+# Krogan have only 32 curated heads, and past the third component a region's changes barely
+# show (contact sheets, 2026-11-30).
+MAX_WANTED = {"krogan": 3}
+# A component the region needs to reach TARGET_SHARE is kept from this reach on (a turian's
+# cheeks differ by a few millimeters in all).
+MIN_TARGET_MOVE = 0.002
+# A head this many standard deviations out on a component is that one NPC's oddity (asari jaw:
+# one face at 7.3). It's left out of its region's components, so they describe the others, and
+# its values are still its projection onto them.
 OUTLIER = 5.0
+# Components of different regions whose values across the NPCs correlate this strongly are
+# one way faces differ that the regions cut apart (a salarian's brow ridge, eye size,
+# cheekbones, and nose ridge all at 0.95-1.00): moved alone, one leaves the lids behind the
+# eyeballs, so they merge into one slider with a part per region (the clipping audit,
+# face_audit.py, 2026-12-02). A merged slider holds at most one component of
+# each region.
+COUPLED = 0.9
+
+# Labels for merged sliders, by species and the slider's id (its primary part's), where the
+# primary part's own label doesn't say what the whole does.
+MERGED_LABELS: dict[str, dict[str, str]] = {}
 
 # The labels per species, region, and kept component, named from the contact sheets. A component without one is "<Region> <n>". A label
 # starting with "-" flips the slider, so its name reads left to right (more is wider, longer,
@@ -58,7 +78,7 @@ LABELS: dict[str, dict[str, list[str]]] = {
     "turian": {
         "brow": ["Brow ridge", "Brow height", "Brow center", "Forehead plate"],
         "eyes": ["Eye depth", "Eye spacing"],
-        "cheeks": ["Cheekbones", "Cheek fullness"],
+        "cheeks": ["Cheekbones", "Cheeks 2", "Cheek fullness"],
         "nose": ["Nose plate length", "Nose tip width", "Nose ridge", "Nose width"],
         "mandibles": ["Mandible length", "Mandible spread", "-Mandible flare"],
         "mouth": ["Mouth protrusion", "Mouth plate drop", "-Mouth width"],
@@ -102,7 +122,7 @@ LIMITS: dict[str, dict[str, tuple[float | str | None, float | str | None]]] = {
         "brow_1": (None, 0.98),
         "eyes_1": (-1.61, 0.16),
         "eyes_2": (-0.27, None),
-        "cheeks_2": (-4.76, 0.96),
+        "cheeks_3": (-4.76, 0.96),
         "nose_1": (-1.78, None),
         "nose_4": (-2.26, 3.40),
         "mandibles_1": (None, 2.28),
@@ -155,73 +175,171 @@ def bone_regions(faces: Faces, masks: np.ndarray) -> list[int]:
     return result
 
 
-def species_sliders(faces: Faces, regions: dict, report: bool) -> dict:
-    names, masks = region_masks(faces, regions)
-    labels = {r["id"]: r["label"] for r in regions["regions"]}
-    normals = vertex_normals(faces)
-    owner = bone_regions(faces, masks)
+def region_components(masked: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """A region's principal components (u, s, vt over the heads kept) and which heads are kept:
+    every head but the outliers, found by repeating the decomposition without them."""
+    included = np.ones(len(masked), bool)
+    while True:
+        data = masked[included]
+        u, s, vt = np.linalg.svd(data - data.mean(axis=0), full_matrices=False)
+        share = s ** 2 / float((s ** 2).sum())
+        scores = u[:, share >= MIN_SMALL_SHARE] * np.sqrt(len(data) - 1)
+        odd = np.abs(scores).max(axis=1) > OUTLIER
+        if not odd.any():
+            return u, s, vt, included
+        included[np.flatnonzero(included)[odd]] = False
+
+
+def region_candidates(faces: Faces, names: list[str], masks: np.ndarray, labels: dict, normals: np.ndarray,
+                      owner: list[int], report: bool) -> list[dict]:
+    """Each region's kept components, as candidate sliders (id, label, range before LIMITS,
+    bones, coefficients and every head's value as arrays over the heads, reach)."""
     heads = len(faces.ids)
-    sliders = []
-    values = np.zeros((heads, 0))
+    candidates = []
     for r, region in enumerate(names):
         masked = (faces.drawn * masks[r][None, :, None]).reshape(heads, -1).astype(np.float64)
+        u, s, vt, included = region_components(masked)
+        count = int(included.sum())
+        # Values are measured from every head's average (the game's average face).
         centered = masked - masked.mean(axis=0)
-        u, s, vt = np.linalg.svd(centered, full_matrices=False)
         total = float((s ** 2).sum())
+        if report and count < heads:
+            left_out = ", ".join(faces.ids[h] for h in np.flatnonzero(~included))
+            print(f"  {region:10s} leaves out {left_out}")
         kept = 0
+        captured = 0.0
         for k in range(len(s)):
             share = s[k] ** 2 / total
-            if kept == MAX_FOR_SPECIES.get(faces.species, MAX_PER_REGION) or share < MIN_SMALL_SHARE:
+            if kept == MAX_PER_REGION or share < MIN_SMALL_SHARE:
                 break
-            sigma = s[k] / np.sqrt(heads - 1)
-            # Per unit (one standard deviation): sigma * the unit direction, which is the
-            # heads' centered shapes weighed by u / sqrt(H - 1). Those weights sum to zero, so
-            # they apply to the raw shapes as they are.
+            sigma = s[k] / np.sqrt(count - 1)
+            # Per unit (one standard deviation): sigma * the unit direction, which is the kept
+            # heads' centered shapes weighed by u / sqrt(n - 1). Those weights sum to zero, so
+            # they apply to the raw shapes as they are; a head left out weighs nothing.
             sign = 1.0 if float(((sigma * vt[k]).reshape(-1, 3) * normals).sum()) >= 0 else -1.0
-            coefficients = sign * u[:, k] / np.sqrt(heads - 1)
+            coefficients = np.zeros(heads)
+            coefficients[included] = sign * u[:, k] / np.sqrt(count - 1)
             unit = sign * (sigma * vt[k]).reshape(-1, 3)
-            # Each head's value: its projection, in standard deviations.
-            score = sign * u[:, k] * np.sqrt(heads - 1)
-            low, high = RANGE_SCALE * float(score.min()), RANGE_SCALE * float(score.max())
-            move = float(np.linalg.norm(unit, axis=1).max()) * max(-low, high)
+            # Each head's value: its projection, in standard deviations. The range comes from
+            # the heads the component was made from.
+            score = sign * (centered @ vt[k]) / sigma
+            reach = float(np.linalg.norm(unit, axis=1).max())
+            low, high = RANGE_SCALE * float(score[included].min()), RANGE_SCALE * float(score[included].max())
+            move = reach * max(-low, high)
+            needed = captured < TARGET_SHARE and move >= MIN_TARGET_MOVE
+            wanted = move >= MIN_REACH or (kept < MAX_WANTED.get(faces.species, MAX_PER_REGION - 1)
+                                           and share >= MIN_SHARE and move >= MIN_MOVE)
             if report:
-                print(f"  {region:10s} {k}: {s[k] ** 2 / total:6.1%} of the region, range {low:+.2f}..{high:+.2f}, "
-                      f"moves up to {move * 1000:5.1f} mm")
-            if move < MIN_MOVE or (share < MIN_SHARE and move < MIN_REACH) or np.abs(score).max() > OUTLIER:
+                print(f"  {region:10s} {k}: {share:6.1%} of the region, range {low:+.2f}..{high:+.2f}, "
+                      f"moves up to {move * 1000:5.1f} mm{'' if wanted or needed else ' (cut)'}")
+            if not (wanted or needed):
                 continue
+            captured += share
             region_labels = LABELS.get(faces.species, {}).get(region, [])
             label = region_labels[kept] if kept < len(region_labels) else f"{labels[region]} {kept + 1}"
             if label.startswith("-"):
                 label = label[1:]
                 coefficients, score = -coefficients, -score
-                low, high = -high, -low
-            slider_id = f"{region}_{kept + 1}"
-            low, high = limited(faces.species, slider_id, low, high, score)
-            sliders.append({
-                "id": slider_id,
-                "region": region,
-                "label": label,
-                "min": round(low, 2),
-                "max": round(high, 2),
+            candidates.append({
+                "id": f"{region}_{kept + 1}", "region": region, "label": label, "reach": reach,
                 "bones": [faces.bones[b] for b in range(len(faces.bones)) if owner[b] == r],
-                "coefficients": {faces.ids[h]: float(f"{coefficients[h]:.6g}") for h in range(heads)},
+                "coefficients": coefficients, "score": score, "included": included,
             })
-            values = np.concatenate([values, score[:, None]], axis=1)
             kept += 1
+        if report:
+            print(f"  {region:10s} {kept} sliders hold {captured:.1%} of the region")
+    return candidates
+
+
+def coupled_groups(candidates: list[dict]) -> list[list[int]]:
+    """Candidates of different regions that move together (COUPLED), strongest pairs first, at
+    most one per region in a group; every candidate is in exactly one group."""
+    scores = np.stack([c["score"] for c in candidates])
+    correlation = np.corrcoef(scores)
+    group_of = list(range(len(candidates)))
+    members = {i: [i] for i in range(len(candidates))}
+    pairs = sorted(((abs(correlation[a, b]), a, b) for a in range(len(candidates)) for b in range(a + 1, len(candidates))
+                    if candidates[a]["region"] != candidates[b]["region"] and abs(correlation[a, b]) >= COUPLED), reverse=True)
+    for _, a, b in pairs:
+        ga, gb = group_of[a], group_of[b]
+        if ga == gb:
+            continue
+        regions_a = {candidates[i]["region"] for i in members[ga]}
+        if any(candidates[i]["region"] in regions_a for i in members[gb]):
+            continue
+        for i in members[gb]:
+            group_of[i] = ga
+        members[ga] += members.pop(gb)
+    return [sorted(m) for m in members.values()]
+
+
+def species_sliders(faces: Faces, regions: dict, report: bool) -> dict:
+    names, masks = region_masks(faces, regions)
+    labels = {r["id"]: r["label"] for r in regions["regions"]}
+    candidates = region_candidates(faces, names, masks, labels, vertex_normals(faces), bone_regions(faces, masks), report)
+    heads = len(faces.ids)
+    sliders = []
+    values = []
+    # Each group becomes one slider, in the place of its first candidate.
+    for group in sorted(coupled_groups(candidates), key=lambda g: g[0]):
+        members = [candidates[i] for i in group]
+        if len(members) == 1:
+            weights = np.ones(1)
+            score = members[0]["score"]
+        else:
+            # The members' shared direction: the first principal component of their values,
+            # one unit one standard deviation of it. Each part moves by its weight times that.
+            stacked = np.stack([m["score"] for m in members], axis=1)
+            weights = np.linalg.svd(stacked - stacked.mean(axis=0), full_matrices=False)[2][0]
+            # The primary member (the one that moves most) reads positive and names it.
+            primary = int(np.argmax(np.abs(weights) * np.array([m["reach"] for m in members])))
+            weights = weights * np.sign(weights[primary])
+            merged = stacked @ weights
+            spread = float(merged.std(ddof=1))
+            weights = weights * spread
+            score = merged / spread
+            members = [members[primary]] + [m for i, m in enumerate(members) if i != primary]
+            weights = np.concatenate([[weights[primary]], np.delete(weights, primary)])
+            if report:
+                parts = ", ".join(f"{m['id']} {m['label']} x{w:.2f}" for m, w in zip(members, weights))
+                print(f"  merged: {parts}")
+        first = members[0]
+        included = np.logical_and.reduce([m["included"] for m in members])
+        low, high = RANGE_SCALE * float(score[included].min()), RANGE_SCALE * float(score[included].max())
+        low, high = limited(faces.species, first["id"], low, high, score[included])
+        label = MERGED_LABELS.get(faces.species, {}).get(first["id"], first["label"]) if len(members) > 1 else first["label"]
+        sliders.append({
+            "id": first["id"],
+            "region": first["region"],
+            "label": label,
+            "min": round(low, 2),
+            "max": round(high, 2),
+            "parts": [{
+                "region": m["region"],
+                "bones": m["bones"],
+                "coefficients": {faces.ids[h]: float(f"{m['coefficients'][h] * w:.6g}") for h in range(heads) if m["included"][h]},
+            } for m, w in zip(members, weights)],
+        })
+        values.append(score)
+    values = np.stack(values, axis=1)
     return {
         "sliders": sliders,
         "values": {faces.ids[h]: [round(float(v), 3) for v in values[h]] for h in range(heads)},
     }
 
 
-def slider_shape(faces: Faces, mask: np.ndarray, slider: dict) -> np.ndarray:
-    """A slider's vertex change per unit, rebuilt from its coefficients as the game does."""
+def slider_shape(faces: Faces, names: list[str], masks: np.ndarray, slider: dict) -> np.ndarray:
+    """A slider's vertex change per unit, rebuilt from its parts as the game does: per part, its
+    region's mask times the heads' drawn changes weighed by its coefficients."""
     total = np.zeros_like(faces.base, dtype=np.float64)
-    for h, head in enumerate(faces.ids):
-        coefficient = slider["coefficients"].get(head)
-        if coefficient:
-            total += coefficient * faces.drawn[h]
-    return (mask[:, None] * total).astype(np.float32)
+    for part in slider["parts"]:
+        change = np.zeros_like(faces.base, dtype=np.float64)
+        for h, head in enumerate(faces.ids):
+            coefficient = part["coefficients"].get(head)
+            if coefficient:
+                change += coefficient * faces.drawn[h]
+        total += masks[names.index(part["region"])][:, None] * change
+    return total.astype(np.float32)
 
 
 def write_sheets(faces: Faces, regions: dict, sliders: dict, folder: str) -> None:
@@ -245,7 +363,7 @@ def write_sheets(faces: Faces, regions: dict, sliders: dict, folder: str) -> Non
         views = ["three_quarter", "profile"] if region == "crest" else ["front", "profile"]
         frames, labels = [], []
         for slider in mine:
-            unit = slider_shape(faces, masks[r], slider)
+            unit = slider_shape(faces, names, masks, slider)
             for value, name in ((slider["min"], "min"), (0.0, "avg"), (slider["max"], "max")):
                 frames.append(average + unit * value)
                 labels.append(f"{slider['id']} {slider['label']} {name} {value:+.1f}")
@@ -266,7 +384,7 @@ def write_compact_sheet(faces: Faces, regions: dict, sliders: dict, folder: str,
     whole = np.concatenate([(average.min(axis=0) + average.max(axis=0)) / 2, [np.ptp(average, axis=0).max() / 2 * 1.2]])
     frames, labels, focus = [], [], []
     for slider in sliders["sliders"]:
-        unit = slider_shape(faces, masks[names.index(slider["region"])], slider)
+        unit = slider_shape(faces, names, masks, slider)
         for value in (slider["min"], slider["max"]):
             frames.append(average + unit * value)
             labels.append(f"{slider['id']} {value:+.1f}")

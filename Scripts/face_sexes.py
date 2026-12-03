@@ -264,7 +264,7 @@ class Female:
     def carried(self, slider: dict) -> np.ndarray:
         """A male slider's change per unit, on her vertices."""
         if slider["id"] not in self._shapes:
-            shape = slider_shape(self.faces, self.masks[self.region_names.index(slider["region"])], slider)
+            shape = slider_shape(self.faces, self.region_names, self.masks, slider)
             indices, weights = self._map
             self._shapes[slider["id"]] = (shape[indices] * weights[:, :, None]).sum(axis=1)
         return self._shapes[slider["id"]]
@@ -323,8 +323,7 @@ class FromMale:
         """A male slider's change per unit, on the canonical head."""
         if slider_id not in self._units:
             slider = next(s for s in self.male_sliders if s["id"] == slider_id)
-            mask = self.masks[self.region_names.index(slider["region"])]
-            self._units[slider_id] = slider_shape(self.faces, mask, slider)
+            self._units[slider_id] = slider_shape(self.faces, self.region_names, self.masks, slider)
         return self._units[slider_id]
 
     def carry(self, change: np.ndarray, head: str) -> np.ndarray:
