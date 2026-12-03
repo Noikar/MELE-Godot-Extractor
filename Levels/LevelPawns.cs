@@ -50,7 +50,8 @@ public partial class LevelBuilder
 
     // Part of every look's hash: bump it when an exporter change alters looks, so players'
     // games bake them again.
-    private const int LookVersion = 4;
+    // 5: hair keeps its opacity (TextureCache.DepthPassTranslucency).
+    private const int LookVersion = 5;
 
     private readonly List<string> _pawnPatterns = new();
     private NodeBuilder _pawnsNode;

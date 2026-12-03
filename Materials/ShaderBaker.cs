@@ -38,7 +38,21 @@ public static partial class ShaderBaker
     // Material (TextureCache.TranslateTints translates that same shader for the game's own bake).
     public record Result(MemoryImage Albedo, MemoryImage? Normal, MemoryImage? Emissive, MemoryImage? Specular,
         float SpecularScale, bool Cutout, string Note, MaterialShaderMap Map = null, string Asm = null,
-        IReadOnlyDictionary<int, ExportEntry> Slots = null, int Width = 0, int Height = 0, ExportEntry BaseMaterial = null);
+        IReadOnlyDictionary<int, ExportEntry> Slots = null, int Width = 0, int Height = 0, ExportEntry BaseMaterial = null,
+        float DepthPassClip = 0f);
+
+    // A lit translucent material with UE3's lit translucency depth pass (ME's hair, in all three
+    // games): its opacity (o0.a) rides in the albedo's alpha, and the depth pass writes depth
+    // where that passes OpacityMaskClipValue. 0 for every other material, whose albedo stays
+    // opaque but for discards.
+    public static float DepthPassClipOf(ExportEntry baseMaterial)
+    {
+        PropertyCollection props = baseMaterial?.GetProperties();
+        if (props?.GetProp<EnumProperty>("BlendMode")?.Value.Instanced != "BLEND_Translucent"
+            || props.GetProp<BoolProperty>("bUseLitTranslucencyDepthPass")?.Value != true)
+            return 0f;
+        return props.GetProp<FloatProperty>("OpacityMaskClipValue")?.Value ?? 0.3333f;
+    }
 
     // The vertex factory a mesh draws with: skinned for characters (the default), local for
     // static meshes (props). Its no-lightmap base pass is baked; any no-lightmap variant will do.
@@ -232,6 +246,7 @@ public static partial class ShaderBaker
         Rgba32[] normal = new Rgba32[width * height];
         Rgba32[] emissive = new Rgba32[width * height];
         bool cutout = false, hasNormal = program.Writes(2), hasEmissive = false;
+        float depthPassClip = DepthPassClipOf(baseMaterial);
         CompiledShader compiled = new CompiledShader(program, constants, slots);
         CompiledShader lightCompiled = lightProgram != null ? new CompiledShader(lightProgram, lightConstants, slots, lit: true) : null;
         // One texel's results into the maps.
@@ -239,7 +254,8 @@ public static partial class ShaderBaker
         {
             Vector3 diffuse = lit.AsVector3() - emit.AsVector3();
             int i = y * width + x;
-            albedo[i] = new Rgba32(MaterialBaker.Srgb(diffuse.X), MaterialBaker.Srgb(diffuse.Y), MaterialBaker.Srgb(diffuse.Z), discarded ? 0f : 1f);
+            float opacity = discarded ? 0f : depthPassClip > 0f ? Math.Clamp(lit.W, 0f, 1f) : 1f;
+            albedo[i] = new Rgba32(MaterialBaker.Srgb(diffuse.X), MaterialBaker.Srgb(diffuse.Y), MaterialBaker.Srgb(diffuse.Z), opacity);
             if (discarded)
                 cutout = true;
             Vector3 glow = Vector3.Max(emit.AsVector3(), Vector3.Zero);
@@ -456,6 +472,7 @@ public static partial class ShaderBaker
 
         string note = $"{width}x{height} from {baseMaterial.ObjectName.Instanced}"
             + (compiled.Wide != null || compiled.Runs != null ? $" ({compiled.RunsShared}/{compiled.Length} shared)" : "") + (cutout ? ", cutout" : "") + (hasEmissive ? ", emissive" : "")
+            + (depthPassClip > 0f ? $", translucent (depth pass at {depthPassClip:0.###})" : "")
             + specularNote;
         // Each encode is single-threaded, so the three run side by side.
         MemoryImage albedoImage = default;
@@ -465,7 +482,7 @@ public static partial class ShaderBaker
             () => normalImage = hasNormal ? DdsTextures.Encode(normal, width, height, normalMap: true) : (MemoryImage?)null,
             () => emissiveImage = hasEmissive ? DdsTextures.Encode(emissive, width, height, normalMap: false) : (MemoryImage?)null);
         Result result = new Result(albedoImage, normalImage, emissiveImage, specularImage, specularScale, cutout, note,
-            map, asm, slotTextures, width, height, baseMaterial);
+            map, asm, slotTextures, width, height, baseMaterial, depthPassClip);
         Remember(key, result);
         return result;
     }

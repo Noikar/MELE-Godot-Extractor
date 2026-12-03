@@ -264,6 +264,8 @@ public class TextureCache
                 if (TranslateTints && CarriedTextures != null && shaded.BaseMaterial != null)
                     shaderNote += AddTranslatedShader(builder, shaded.BaseMaterial, material, textures, colors, scalars, alphas,
                         [ShaderTranslator.Policy.Unlit], shaded);
+                if (shaded.DepthPassClip > 0f)
+                    shaderNote += DepthPassTranslucency(builder, shaded);
             }
             else
                 shaderNote = $", shader not baked ({failure})";
@@ -980,6 +982,24 @@ public class TextureCache
         return $", translated ({string.Join(", ", translatedKeys)}"
             + (used.Cubes.Count > 0 ? $", {used.Cubes.Count} cubemap(s)" : "")
             + (notes.Count > 0 ? "; " + string.Join("; ", notes) : "") + ")";
+    }
+
+    // A baked lit translucent material with UE3's lit translucency depth pass (hair): the
+    // albedo's alpha is its opacity (ShaderBaker), cut out at the depth pass's clip value (the
+    // part UE3 writes depth for and casts shadows from, bCastLitTranslucencyShadowAsMasked), and
+    // two-sided as its master says. The real master is the bake's: an instance's own chain ends
+    // at an RvrEffectsMaterialUser, which carries none of these flags. The extras tell the game
+    // to draw the faint rest as a blended pass over it ("me_translucency": { "clip" }).
+    private static string DepthPassTranslucency(MaterialBuilder builder, ShaderBaker.Result shaded)
+    {
+        builder.WithAlpha(AlphaMode.MASK, shaded.DepthPassClip);
+        bool twoSided = shaded.BaseMaterial.GetProperties().GetProp<BoolProperty>("TwoSided")?.Value == true;
+        if (twoSided)
+            builder.WithDoubleSide(true);
+        JsonObject all = builder.Extras as JsonObject ?? new JsonObject();
+        all["me_translucency"] = new JsonObject { ["clip"] = shaded.DepthPassClip };
+        builder.Extras = all;
+        return twoSided ? ", two-sided" : "";
     }
 
     // A parameter's default in a shader map's uniform expressions (the first expression naming

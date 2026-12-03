@@ -31,6 +31,8 @@ import os
 
 # The faces files' version (FacesCommand.FileVersion).
 FACES_FORMAT = 2
+# Bumped when the human creator's export changes (2: hair keeps its opacity), so it extracts again.
+CREATOR_FORMAT = 2
 
 # LE3's Omega DLC package with Nyreen's head, armor, and clips (paths ME3/<DLC>/<file>).
 NYREEN = "ME3/DLC_EXP_Pack002/BioH_Nyreen_00.pcc"
@@ -171,7 +173,8 @@ def main() -> None:
     # morph targets, every hair, the tables (creator/human.json), and the textures they name
     # (LexExport CreatorCommand).
     parts.append({"id": "creator_human", "part": "creator", "species": "human", "label": "human creator",
-                  "package": "ME1/BIOG_2DA_CharacterCreation_X.pcc", "out": "creator/human.json"})
+                  "package": "ME1/BIOG_2DA_CharacterCreation_X.pcc", "format": CREATOR_FORMAT,
+                  "out": "creator/human.json"})
 
     with open("parts.json", "w", encoding="utf-8", newline="\n") as out:
         out.write('{\n "version": %d,\n "parts": [\n' % VERSION)
