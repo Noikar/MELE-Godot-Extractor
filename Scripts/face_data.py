@@ -226,3 +226,63 @@ def follow_lids(unit: np.ndarray, rings: list) -> None:
         move = delta.mean(axis=0)
         scale = float((ring_offsets * (delta - move)).sum() / (ring_offsets * ring_offsets).sum())
         unit[ball] = move + scale * ball_offsets
+
+
+def teeth_rings(faces: Faces, species_regions: dict) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Per tooth, what holds it (face_regions.json "teeth"): its vertices and, per vertex, its
+    "neighbors" nearest vertices of the head surface on the average face, with inverse-square
+    distance weights summing to 1. A tooth is an island of the head's first section, its seam
+    copies welded by exact position, with at most "max_vertices" welded vertices; the head
+    surface is the largest island. Empty when the species lists no teeth.
+
+    A turian's upper teeth sit under the mouth plate: sliders that pull the plate in (Mouth
+    protrusion down, Mouth height up, Mouth width down, Nose plate length up) left the teeth where
+    they were, and their tips came through (QA qa-0-59-0-32, 2026-12-04). Moving each tooth whole
+    with the gum around it wasn't enough (the plate over a tip moves more than the gum), so each
+    vertex follows its own nearest surface: the tips the plate, the roots the gum (follow_teeth)."""
+    setting = species_regions.get("teeth")
+    if not setting:
+        return []
+    average = faces.base.astype(np.float64) + faces.drawn.mean(axis=0, dtype=np.float64)
+    triangles = faces.sections[0]
+    # Seam copies share their exact position: one welded id per position.
+    _, welded = np.unique(faces.base, axis=0, return_inverse=True)
+    welded = welded.ravel()
+    parent = np.arange(int(welded.max()) + 1)
+
+    def root(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for a, b, c in welded[triangles]:
+        ra = root(int(a))
+        parent[root(int(b))] = ra
+        parent[root(int(c))] = ra
+    # Islands in order of their first vertex, the order the game finds them in.
+    used = np.unique(triangles.reshape(-1))
+    roots = np.array([root(int(welded[v])) for v in used])
+    _, first = np.unique(roots, return_index=True)
+    islands = [used[roots == roots[i]] for i in sorted(first)]
+    sizes = [len(np.unique(welded[island])) for island in islands]
+    surface = islands[int(np.argmax(sizes))]
+    count = int(setting["neighbors"])
+    rings = []
+    for island, size in zip(islands, sizes):
+        if size > int(setting["max_vertices"]):
+            continue
+        distance = np.linalg.norm(average[island][:, None, :] - average[surface][None, :, :], axis=2)
+        # Nearest first, ties by vertex index (stable), as the game sorts them.
+        order = np.argsort(distance, axis=1, kind="stable")[:, :count]
+        near = np.take_along_axis(distance, order, axis=1)
+        share = 1.0 / np.maximum(near, 1e-6) ** 2
+        rings.append((island, surface[order], share / share.sum(axis=1, keepdims=True)))
+    return rings
+
+
+def follow_teeth(unit: np.ndarray, rings: list) -> None:
+    """Replaces each tooth vertex's change in a slider's unit (or any linear change) with its
+    nearest surface vertices' weighted change (teeth_rings). Linear, so units still add up."""
+    for tooth, neighbors, share in rings:
+        unit[tooth] = (unit[neighbors].astype(np.float64) * share[:, :, None]).sum(axis=1)

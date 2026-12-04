@@ -27,7 +27,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from face_data import MANIFESTS_DIR, Faces, eyeball_rings, faces_path, follow_lids, load_regions, region_masks, volume_strength  # noqa: E402
+from face_data import MANIFESTS_DIR, Faces, eyeball_rings, faces_path, follow_lids, follow_teeth, load_regions, region_masks, teeth_rings, volume_strength  # noqa: E402
 
 PROJECT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
 SPECIES = ["turian", "salarian", "krogan", "asari"]
@@ -82,18 +82,20 @@ HAND_MERGES: dict[str, list[tuple[str, list[str], float]]] = {
     "asari": [("cheeks_3", ["cheeks_4"], 0.85)],
 }
 # Sliders left out: they barely change the face (presets lose that little).
-# Salarian Chin point and Chin projection only moved the area under the chin (found in QA, 2026-12-04).
-REMOVED: dict[str, tuple[str, ...]] = {"salarian": ("jaw_1", "jaw_2"), "krogan": ("jaw_3",), "asari": ("nose_5", "jaw_1", "jaw_2")}
+# Salarian Chin point and Chin projection only moved the area under the chin (found in QA, 2026-12-04);
+# krogan Lip curl and Lower lip moved the mouth 3-6 mm rms (QA qa-0-59-0-30-4); turian Cheek hollows
+# (QA qa-0-59-0-32).
+REMOVED: dict[str, tuple[str, ...]] = {"turian": ("cheeks_4",), "salarian": ("jaw_1", "jaw_2"), "krogan": ("jaw_3", "mouth_4", "mouth_5"), "asari": ("nose_5", "jaw_1", "jaw_2")}
 # Sliders shown on another region's tab (krogan: Plate angle, which bends the headplate's rim,
 # on Headplate; asari: Eye socket on Eyes).
 TABS: dict[str, dict[str, str]] = {"krogan": {"nose_3": "crest"}, "asari": {"cheeks_5": "eyes"}}
 # Soft volumes (face_regions.json's kind) limiting a slider's own part, so it leaves the rest of
 # its region alone: krogan Lower eye moved the jowl by the mouth corner too. A volume marked
 # "exclude" works the other way: the part fades out inside it (part_strength).
-# The krogan snout sliders bent the band between the upper lip and the headplate's rim, which the
-# mouth region's falloff spans (52% of the move at its foot, 23% near the top; QA qa-0-59-0-29-2):
+# The krogan mouth sliders (Snout length, drop, and width until 0.59.0.31) bent the band between
+# the upper lip and the headplate's rim, which the mouth region's falloff spans (52% of the move at its foot, 23% near the top; QA qa-0-59-0-29-2):
 # they now fade out from the upper lip's top crease (y about 1.65-1.665), and leave the band to the
-# nose sliders and Plate angle. A sharper fade (6 mm) tore the crease at Snout drop's ends.
+# nose sliders and Plate angle. A sharper fade (6 mm) tore the crease at Mouth height's ends.
 KROGAN_UNDER_RIM = {"center": [0.29, 1.69, 0.0], "radii": [0.06, 0.03, 0.10], "falloff": 0.014, "exclude": True}
 PART_VOLUMES: dict[str, dict[str, list[dict]]] = {
     "krogan": {"cheeks_5": [{"center": [0.235, 1.68, 0.085], "radii": [0.03, 0.018, 0.035], "falloff": 0.02, "mirror": True}],
@@ -126,13 +128,13 @@ LABELS: dict[str, dict[str, list[str]]] = {
         "cheeks": ["Cheekbones", "Cheek width", "Cheek fullness", "Cheek hollows"],
         "nose": ["Nose plate length", "Nose tip height", "Nose tip length", "Nose width"],
         "mandibles": ["Mandible length", "Mandible droop", "-Mandible flare"],
-        "mouth": ["Mouth protrusion", "Mouth plate drop", "Mouth width"],
+        "mouth": ["Mouth protrusion", "-Mouth height", "Mouth width"],
         "jaw": ["Chin"],
         "crest": ["Crest length", "Crest rise"],
     },
     "salarian": {
         "brow": ["Brow ridge", "Brow height", "Brow width"],
-        "eyes": ["Eye height", "Eye protrusion", "Eye spacing"],
+        "eyes": ["-Eye height", "Eye protrusion", "Eye spacing"],
         "cheeks": ["Cheekbones", "Cheek fullness", "-Cheek fullness", "Cheek width", "Cheekbone width"],
         "nose": ["Nose ridge", "Nose bridge", "Nose width", "-Nose width"],
         "mouth": ["Mouth protrusion", "Mouth height", "Lip size", "Mouth width"],
@@ -144,7 +146,7 @@ LABELS: dict[str, dict[str, list[str]]] = {
         "eyes": ["Eye bulge", "Eye height", "Eye spacing"],
         "cheeks": ["Cheek width", "Cheek spread", "Cheek drop", "Cheek lift", "Lower eye"],
         "nose": ["Nose length", "Nose droop", "Plate angle", "Nose width"],
-        "mouth": ["Snout length", "Snout drop", "Snout width", "Lip curl", "Lower lip"],
+        "mouth": ["Mouth protrusion", "-Mouth height", "Mouth width", "Lip curl", "Lower lip"],
         "jaw": ["Jowls", "Chin depth", "Chin projection"],
         "crest": ["Headplate size", "-Spike angle", "Headplate width", "Headplate shape"],
     },
@@ -168,32 +170,27 @@ LABELS: dict[str, dict[str, list[str]]] = {
 # showed around the eyes (0.59.0.27-28), and the mouth and jaw sliders changed; limits are picked again.
 NPC = "npc"
 LIMITS: dict[str, dict[str, tuple[float | str | None, float | str | None]]] = {
-    "turian": {
-        "brow_1": (None, 0.98),
-        # The eye sliders' picks were dropped in 0.59.0.21: made before the eyeballs followed their
-        # lids, they were tighter than needed; the eyes now take NPC_CAPPED and AUDITED until they're
-        # picked again.
-        "cheeks_2": (-2.78, None),
-        "cheeks_3": (-3.84, 0.96),
-        "nose_1": (-1.78, None),
-        "nose_4": (-2.26, 3.40),
-        "mandibles_1": (None, 2.28),
-        "mandibles_2": (-1.65, None),
-        "mandibles_3": (-1.14, None),
-        # The mouth's ends were arbitrary, and helmets are to fit any crest the NPCs have.
-        "mouth_1": (NPC, NPC),
-        "mouth_2": (NPC, NPC),
-        "mouth_3": (NPC, NPC),
-        "crest_1": (NPC, NPC),
-        "crest_2": (None, 3.61),
-    },
+    # The turian picks (2026-12-02) were dropped on 2026-12-04, made before the eyeballs followed their
+    # lids and before two engine bugs around the eyes were fixed (0.59.0.27-28): every slider that had
+    # one runs to the most extreme NPC (our pick) until it's picked again. The mouth's ends
+    # were arbitrary, and helmets are to fit any crest the NPCs have.
+    "turian": {slider_id: (NPC, NPC) for slider_id in (
+        "brow_1", "cheeks_2", "cheeks_3", "nose_1", "nose_4", "mandibles_1", "mandibles_2", "mandibles_3",
+        "mouth_1", "mouth_2", "mouth_3", "crest_1", "crest_2")},
     "salarian": {
         # New picks (2026-12-04, with both eye bugs fixed).
         "eyes_2": (-2.09, None),
         # Lip size past about +2 pushes the inner lower lip out through the skin when Mouth width is
-        # below about -4.2 (renders, 2026-12-04); from -3.8 every Lip size is clean with the rest at 0.
+        # below about -4.2 (renders, 2026-12-04); from -3.8 every Lip size looked clean with the rest at 0,
+        # but in the creator it clipped until -2.52 (QA qa-0-59-0-30-2).
         # Combinations of three or more mouth sliders still clip, even at the NPCs' extremes: S3's.
-        "mouth_4": (-3.8, None),
+        "mouth_4": (-2.52, None),
+    },
+    "krogan": {
+        # Picked 2026-12-04 (QA qa-0-59-0-30-4): past these the lip textures stretch a lot. Mouth
+        # height's pick was made before its flip (as "Snout drop" -1.48 / +2.37).
+        "mouth_1": (None, 1.81),
+        "mouth_2": (-2.37, 1.48),
     },
 }
 
@@ -206,16 +203,16 @@ NPC_CAPPED = ("eyes",)
 # the sliders or the measures change.
 AUDITED: dict[str, dict[str, tuple[float | None, float | None]]] = {
     "turian": {"brow_1": (-2.56, 1.95), "eyes_1": (-1.65, 2.16), "eyes_2": (-4.19, None), "nose_1": (-2.9, None),
-               "mandibles_3": (None, 2.65), "mouth_1": (None, 3.39), "mouth_2": (-3.47, None)},
+               "mandibles_3": (None, 2.65), "mouth_1": (None, 3.39), "mouth_2": (None, 3.47)},
     # Salarian rerun 2026-12-04 (new mouth and jaw regions, merged cheeks); Mouth protrusion's
     # "collapsed" at +0.9 is one 21 mm² triangle passing through flat, under the NPCs' own folds until +2.4.
     "salarian": {"eyes_2": (-3.09, None), "eyes_3": (-3.13, 2.01), "cheeks_4": (-2.08, 3.62), "mouth_1": (-4.32, 2.25),
                  "mouth_2": (-3.59, None), "crest_2": (-2.89, None)},
-    # Krogan rerun 2026-12-04 (Eye depth flipped back; the snout sliders' fade under the rim: Snout
-    # drop's crease collapses past -2.87).
+    # Krogan rerun 2026-12-04 (Eye depth flipped back; the mouth sliders' fade under the rim: Mouth
+    # height's crease collapses past +2.87, -2.87 before its flip).
     "krogan": {"brow_1": (-2.95, None), "brow_2": (-1.92, 1.93), "brow_3": (-2.4, 1.86), "brow_4": (None, 2.15),
                "eyes_1": (-2.16, 1.75), "eyes_3": (-1.51, 3.14), "cheeks_5": (-3.73, None),
-               "mouth_2": (-2.87, None), "crest_1": (-2.28, None)},
+               "mouth_2": (None, 2.87), "crest_1": (-2.28, None)},
     "asari": {"eyes_1": (-1.89, None), "brow_2": (None, 1.78), "brow_3": (None, 3.15), "eyes_2": (-1.16, None),
               "eyes_3": (-2.06, None), "eyes_5": (None, 1.54), "cheeks_1": (None, 2.95),
               "crest_1": (None, 2.16)},
@@ -502,7 +499,8 @@ def part_strength(points: np.ndarray, volumes: list[dict]) -> np.ndarray:
 def slider_shape(faces: Faces, names: list[str], masks: np.ndarray, slider: dict) -> np.ndarray:
     """A slider's vertex change per unit, rebuilt from its parts as the game does: per part, its
     region's mask times the heads' drawn changes weighed by its coefficients; then the eyeballs
-    go where their lids put them (face_data.follow_lids)."""
+    go where their lids put them (face_data.follow_lids), and the teeth with their gums
+    (face_data.follow_teeth)."""
     total = np.zeros_like(faces.base, dtype=np.float64)
     for part in slider["parts"]:
         change = np.zeros_like(faces.base, dtype=np.float64)
@@ -515,8 +513,11 @@ def slider_shape(faces: Faces, names: list[str], masks: np.ndarray, slider: dict
             mask = mask * part_strength(faces.base, part["volumes"])
         total += mask[:, None] * change
     if not hasattr(faces, "eyeball_rings"):
-        faces.eyeball_rings = eyeball_rings(faces, load_regions()["species"][faces.species])
+        species_regions = load_regions()["species"][faces.species]
+        faces.eyeball_rings = eyeball_rings(faces, species_regions)
+        faces.teeth_rings = teeth_rings(faces, species_regions)
     follow_lids(total, faces.eyeball_rings)
+    follow_teeth(total, faces.teeth_rings)
     return total.astype(np.float32)
 
 
