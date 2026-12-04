@@ -31,12 +31,12 @@ public static class MorphFace
     // vertices with them, so the bind pose is the final skeleton and the bones pivot where the
     // game's do. A mesh whose bones already sit there is left as it is, so applying the offsets
     // to every part of a model is safe. Returns how many bones moved.
-    public static int ApplyBoneOffsets(SkeletalMesh mesh, IReadOnlyList<BoneOffset> offsets)
+    public static int ApplyBoneOffsets(SkeletalMesh mesh, IReadOnlyList<BonePosition> offsets)
     {
         MeshBone[] bones = mesh.RefSkeleton;
         Matrix4x4[] before = WorldPose(bones);
         int moved = 0;
-        foreach (BoneOffset offset in offsets)
+        foreach (BonePosition offset in offsets)
         {
             MeshBone bone = bones.FirstOrDefault(b => b.Name.Instanced.Equals(offset.Name, StringComparison.OrdinalIgnoreCase));
             if (bone == null || Vector3.DistanceSquared(bone.Position, offset.Position) < 1e-8f)

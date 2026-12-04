@@ -1602,7 +1602,7 @@ public partial class LevelBuilder
             // Read in order for every vertex-lit receiver, drawn or not.
             LightMap_1D vertexMap = receiver.LightMap as LightMap_1D;
             byte[] samples = vertexMap != null ? FindVertexSamples(binary, count, ref samplesFrom) : null;
-            if (count == 0 || !_receivers.TryGetValue(receiver.PrimitiveComponent, out (Matrix4x4 World, JsonObject Lighting) on))
+            if (count == 0 || !_receivers.TryGetValue(receiver.Component, out (Matrix4x4 World, JsonObject Lighting) on))
                 continue;
             JsonObject lighting;
             if (samples != null)

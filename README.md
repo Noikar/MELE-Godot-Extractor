@@ -66,7 +66,7 @@ You need:
   [PowerShell 7](https://github.com/PowerShell/PowerShell) (`pwsh`)
 - Mass Effect Legendary Edition (Steam or EA app)
 - A [Legendary Explorer](https://github.com/ME3Tweaks/LegendaryExplorer/releases) release,
-  extracted to a folder. The tool is built and tested against **6.5.0.6522** (its DLLs report file version 6.5.0.0).
+  extracted to a folder. The tool is built and tested against **6.6.0.6689** (its DLLs report that file version too).
 
 ```
 dotnet build -c Release -p:LexDir="C:\path\to\Legendary Explorer"

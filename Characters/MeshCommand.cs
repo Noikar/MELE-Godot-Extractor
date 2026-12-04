@@ -5,7 +5,7 @@ using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 using BioMorphFace = LegendaryExplorerCore.Unreal.Classes.BioMorphFace;
-using BoneOffset = LegendaryExplorerCore.Unreal.Classes.BoneOffset;
+using BoneOffset = LegendaryExplorerCore.Unreal.Classes.BonePosition;
 using SharpGLTF.Geometry;
 using SharpGLTF.Geometry.VertexTypes;
 using SharpGLTF.Materials;
@@ -427,7 +427,7 @@ public static class MeshCommand
             byte[] data = new byte[ids.Length * 8];
             System.Runtime.InteropServices.MemoryMarshal.AsBytes(ids.AsSpan()).CopyTo(data);
             SharpGLTF.Schema2.Accessor accessor = model.CreateAccessor();
-            accessor.SetVertexData(model.UseBufferView(data), 0, ids.Length, SharpGLTF.Schema2.DimensionType.VEC2, SharpGLTF.Schema2.EncodingType.FLOAT, false);
+            accessor.SetVertexData(model.UseBufferView(data), 0, ids.Length, SharpGLTF.Memory.AttributeFormat.Float2);
             primitive.SetVertexAccessor("TEXCOORD_1", accessor);
         }
         Console.WriteLine($"{name}: vertex ids on {built.Sum(b => b.Count)} vertices.");
@@ -555,7 +555,7 @@ public static class MeshCommand
                 {
                     SharpGLTF.Schema2.BufferView view = model.UseBufferView(new byte[vertices * 12]);
                     SharpGLTF.Schema2.Accessor accessor = model.CreateAccessor();
-                    accessor.SetVertexData(view, 0, vertices, SharpGLTF.Schema2.DimensionType.VEC3, SharpGLTF.Schema2.EncodingType.FLOAT, false);
+                    accessor.SetVertexData(view, 0, vertices, SharpGLTF.Memory.AttributeFormat.Float3);
                     zero[attribute] = accessor;
                 }
                 primitive.SetMorphTargetAccessors(t, zero);

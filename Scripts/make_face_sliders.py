@@ -27,7 +27,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from face_data import MANIFESTS_DIR, Faces, eyeball_rings, faces_path, follow_lids, load_regions, region_masks  # noqa: E402
+from face_data import MANIFESTS_DIR, Faces, eyeball_rings, faces_path, follow_lids, load_regions, region_masks, volume_strength  # noqa: E402
 
 PROJECT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
 SPECIES = ["turian", "salarian", "krogan", "asari"]
@@ -66,13 +66,49 @@ OUTLIER = 5.0
 # face_audit.py, 2026-12-02). A merged slider holds at most one component of
 # each region.
 COUPLED = 0.9
+# Regions never merged with others, so their components stay sliders of their own (a krogan's
+# nose plate: merged into the snout sliders, every snout slider bent the plate; our pick,
+# 2026-12-04, keeps them as plate sliders, so presets still rebuild each NPC's plate).
+UNCOUPLED: dict[str, tuple[str, ...]] = {"krogan": ("nose",)}
+
+# Hand edits after naming every slider (2026-12-04, QA qa-0-59-0-25-4 to -6), by slider
+# id after the merges above:
+# Sliders that move together as one: (id kept, ids merged into it, range factor). Each member
+# counts one standard deviation, so the merged slider moves all of them equally; a factor under
+# 1 trims both ends (asari cheek widths: both at an end were too much).
+HAND_MERGES: dict[str, list[tuple[str, list[str], float]]] = {
+    "salarian": [("cheeks_4", ["cheeks_3"], 1.0)],
+    "krogan": [("eyes_1", ["eyes_2"], 1.0)],
+    "asari": [("cheeks_3", ["cheeks_4"], 0.85)],
+}
+# Sliders left out: they barely change the face (presets lose that little).
+# Salarian Chin point and Chin projection only moved the area under the chin (found in QA, 2026-12-04).
+REMOVED: dict[str, tuple[str, ...]] = {"salarian": ("jaw_1", "jaw_2"), "krogan": ("jaw_3",), "asari": ("nose_5", "jaw_1", "jaw_2")}
+# Sliders shown on another region's tab (krogan: Plate angle, which bends the headplate's rim,
+# on Headplate; asari: Eye socket on Eyes).
+TABS: dict[str, dict[str, str]] = {"krogan": {"nose_3": "crest"}, "asari": {"cheeks_5": "eyes"}}
+# Soft volumes (face_regions.json's kind) limiting a slider's own part, so it leaves the rest of
+# its region alone: krogan Lower eye moved the jowl by the mouth corner too. A volume marked
+# "exclude" works the other way: the part fades out inside it (part_strength).
+# The krogan snout sliders bent the band between the upper lip and the headplate's rim, which the
+# mouth region's falloff spans (52% of the move at its foot, 23% near the top; QA qa-0-59-0-29-2):
+# they now fade out from the upper lip's top crease (y about 1.65-1.665), and leave the band to the
+# nose sliders and Plate angle. A sharper fade (6 mm) tore the crease at Snout drop's ends.
+KROGAN_UNDER_RIM = {"center": [0.29, 1.69, 0.0], "radii": [0.06, 0.03, 0.10], "falloff": 0.014, "exclude": True}
+PART_VOLUMES: dict[str, dict[str, list[dict]]] = {
+    "krogan": {"cheeks_5": [{"center": [0.235, 1.68, 0.085], "radii": [0.03, 0.018, 0.035], "falloff": 0.02, "mirror": True}],
+               "mouth_1": [KROGAN_UNDER_RIM], "mouth_2": [KROGAN_UNDER_RIM], "mouth_3": [KROGAN_UNDER_RIM]},
+    # A salarian's lower lip and chin are one bulb on one bone (jawBone): Lip size leaves its bottom
+    # edge, the chin, alone (our pick, 2026-12-04, QA qa-0-59-0-25-4-retest).
+    "salarian": {"mouth_3": [{"center": [0.04, 1.62, 0.0], "radii": [0.06, 0.028, 0.06], "falloff": 0.008, "exclude": True}]},
+}
 
 # Labels for merged sliders, by species and the slider's id (its primary part's), where the
 # primary part's own label doesn't say what the whole does.
 MERGED_LABELS: dict[str, dict[str, str]] = {
     "turian": {"eyes_1": "Eye protrusion", "mouth_1": "Mouth protrusion"},
     "salarian": {"eyes_1": "Eye height", "eyes_2": "Eye protrusion", "eyes_3": "Eye spacing"},
-    "krogan": {"mouth_1": "Snout length", "mouth_2": "Snout drop", "mouth_3": "Snout width"},
+    "krogan": {"eyes_1": "Eye depth"},
     "asari": {"eyes_1": "Eye protrusion"},
 }
 
@@ -96,30 +132,30 @@ LABELS: dict[str, dict[str, list[str]]] = {
     },
     "salarian": {
         "brow": ["Brow ridge", "Brow height", "Brow width"],
-        "eyes": ["-Eye height", "Eye protrusion", "Eye spacing"],
-        "cheeks": ["Cheekbones", "Cheek fullness", "Cheek width", "Cheek fullness", "Cheekbone height"],
+        "eyes": ["Eye height", "Eye protrusion", "Eye spacing"],
+        "cheeks": ["Cheekbones", "Cheek fullness", "-Cheek fullness", "Cheek width", "Cheekbone width"],
         "nose": ["Nose ridge", "Nose bridge", "Nose width", "-Nose width"],
-        "mouth": ["Snout length", "Mouth height", "Mouth width", "-Overbite"],
-        "jaw": ["Chin length", "-Chin projection", "Chin fullness", "Chin shape"],
-        "crest": ["Horn sweep", "Horn height", "-Horn spread"],
+        "mouth": ["Mouth protrusion", "Mouth height", "Lip size", "Mouth width"],
+        "jaw": ["Chin point", "-Chin projection"],
+        "crest": ["Horn angle", "Horn size", "-Horn shape"],
     },
     "krogan": {
-        "brow": ["Brow drop", "Brow projection", "Brow height", "Brow width"],
+        "brow": ["Brow drop", "Brow projection", "-Brow height", "Brow width"],
         "eyes": ["Eye bulge", "Eye height", "Eye spacing"],
-        "cheeks": ["Cheek width", "Cheek spread", "Cheek drop", "Cheek lift", "Deep-set eyes"],
-        "nose": ["Snout 1", "Snout 2", "Nose droop", "Snout 4"],
+        "cheeks": ["Cheek width", "Cheek spread", "Cheek drop", "Cheek lift", "Lower eye"],
+        "nose": ["Nose length", "Nose droop", "Plate angle", "Nose width"],
         "mouth": ["Snout length", "Snout drop", "Snout width", "Lip curl", "Lower lip"],
         "jaw": ["Jowls", "Chin depth", "Chin projection"],
-        "crest": ["Headplate size", "-Headplate spikes", "Headplate flare", "Headplate shape"],
+        "crest": ["Headplate size", "-Spike angle", "Headplate width", "Headplate shape"],
     },
     "asari": {
         "brow": ["Brow ridge", "Brow height", "Brow arch", "Brow width"],
-        "eyes": ["Eye protrusion", "Eye height", "Eye spacing", "Eye size", "Eye bulge"],
-        "cheeks": ["Cheek fullness", "Cheek drop", "Cheek width", "Upper cheek width", "Cheek shape"],
-        "nose": ["Nose length", "Nose projection", "Nose tip", "Nose width", "Nostrils"],
-        "mouth": ["Lip fullness", "Mouth drop", "Mouth width"],
+        "eyes": ["Eye protrusion", "Eye height", "Eye spacing", "Eye size", "Eye shape"],
+        "cheeks": ["Cheekbone protrusion", "-Cheekbone height", "Cheek width", "Upper cheek width", "Eye socket"],
+        "nose": ["Nose angle", "Nose length", "Bridge angle", "Nose width", "Nostrils"],
+        "mouth": ["Lip protrusion", "-Mouth height", "Mouth width"],
         "jaw": ["Jaw width", "Chin width"],
-        "crest": ["Crest length", "Crest width"],
+        "crest": ["Crest length", "Crest shape"],
     },
 }
 
@@ -128,6 +164,8 @@ LABELS: dict[str, dict[str, list[str]]] = {
 # creator with its editor-only Floor / Ceiling buttons), in the slider's final sign, replacing
 # RANGE_SCALE's ends where they'd look uncanny. "npc" is the most extreme NPC itself (no 1.5x);
 # None keeps the computed end.
+# The salarian picks (eyes, Overbite, Jaw 1) were dropped on 2026-12-04: made while two engine bugs
+# showed around the eyes (0.59.0.27-28), and the mouth and jaw sliders changed; limits are picked again.
 NPC = "npc"
 LIMITS: dict[str, dict[str, tuple[float | str | None, float | str | None]]] = {
     "turian": {
@@ -150,18 +188,12 @@ LIMITS: dict[str, dict[str, tuple[float | str | None, float | str | None]]] = {
         "crest_2": (None, 3.61),
     },
     "salarian": {
-        # Picked in the creator on 2026-12-03, with the eyeballs following their lids: lowered past its
-        # floor, Eye height opens a dark gap under the eyes (with the others at 0; combined with
-        # more Eye protrusion it starts sooner, which S3's envelope covers), and Eye spacing looks
-        # goofy past its ends. Eye height's pick was made before its flip (as "Eye size" +0.53).
-        "eyes_1": (-0.53, None),
-        "eyes_3": (-2.0, 0.73),
-        # The jaw sliders move the upper lip too; past these, Overbite misaligns the lips (picked as
-        # "Mouth 4" -3.18 / +1.84 before its flip).
-        "mouth_4": (-1.84, 3.18),
-        # Something inside pokes out under the jaw past here (the clipping audit's renders; the
-        # audit itself only measures the eyes).
-        "jaw_1": (None, 1.74),
+        # New picks (2026-12-04, with both eye bugs fixed).
+        "eyes_2": (-2.09, None),
+        # Lip size past about +2 pushes the inner lower lip out through the skin when Mouth width is
+        # below about -4.2 (renders, 2026-12-04); from -3.8 every Lip size is clean with the rest at 0.
+        # Combinations of three or more mouth sliders still clip, even at the NPCs' extremes: S3's.
+        "mouth_4": (-3.8, None),
     },
 }
 
@@ -175,14 +207,17 @@ NPC_CAPPED = ("eyes",)
 AUDITED: dict[str, dict[str, tuple[float | None, float | None]]] = {
     "turian": {"brow_1": (-2.56, 1.95), "eyes_1": (-1.65, 2.16), "eyes_2": (-4.19, None), "nose_1": (-2.9, None),
                "mandibles_3": (None, 2.65), "mouth_1": (None, 3.39), "mouth_2": (-3.47, None)},
-    "salarian": {"eyes_2": (-3.08, None), "eyes_3": (-3.12, 2.0), "cheeks_3": (-2.47, 3.05), "cheeks_4": (-2.99, 5.06),
-                 "cheeks_5": (-3.21, None), "mouth_1": (-4.18, 2.59), "mouth_2": (-2.95, None), "jaw_3": (-3.04, 2.76),
-                 "crest_2": (-2.88, None)},
-    "krogan": {"brow_1": (-2.95, None), "brow_2": (-1.92, 1.93), "brow_3": (-1.86, 2.4), "brow_4": (None, 2.15),
-               "eyes_1": (-2.32, 1.08), "eyes_2": (None, 0.95), "eyes_3": (-1.51, 3.14), "cheeks_5": (-3.86, None),
-               "crest_1": (-2.28, None)},
+    # Salarian rerun 2026-12-04 (new mouth and jaw regions, merged cheeks); Mouth protrusion's
+    # "collapsed" at +0.9 is one 21 mm² triangle passing through flat, under the NPCs' own folds until +2.4.
+    "salarian": {"eyes_2": (-3.09, None), "eyes_3": (-3.13, 2.01), "cheeks_4": (-2.08, 3.62), "mouth_1": (-4.32, 2.25),
+                 "mouth_2": (-3.59, None), "crest_2": (-2.89, None)},
+    # Krogan rerun 2026-12-04 (Eye depth flipped back; the snout sliders' fade under the rim: Snout
+    # drop's crease collapses past -2.87).
+    "krogan": {"brow_1": (-2.95, None), "brow_2": (-1.92, 1.93), "brow_3": (-2.4, 1.86), "brow_4": (None, 2.15),
+               "eyes_1": (-2.16, 1.75), "eyes_3": (-1.51, 3.14), "cheeks_5": (-3.73, None),
+               "mouth_2": (-2.87, None), "crest_1": (-2.28, None)},
     "asari": {"eyes_1": (-1.89, None), "brow_2": (None, 1.78), "brow_3": (None, 3.15), "eyes_2": (-1.16, None),
-              "eyes_3": (-2.06, None), "eyes_5": (None, 1.54), "cheeks_1": (None, 2.95), "cheeks_4": (None, 3.64),
+              "eyes_3": (-2.06, None), "eyes_5": (None, 1.54), "cheeks_1": (None, 2.95),
               "crest_1": (None, 2.16)},
 }
 
@@ -308,15 +343,18 @@ def region_candidates(faces: Faces, names: list[str], masks: np.ndarray, labels:
     return candidates
 
 
-def coupled_groups(candidates: list[dict]) -> list[list[int]]:
+def coupled_groups(candidates: list[dict], uncoupled: tuple[str, ...] = ()) -> list[list[int]]:
     """Candidates of different regions that move together (COUPLED), strongest pairs first, at
-    most one per region in a group; every candidate is in exactly one group."""
+    most one per region in a group; every candidate is in exactly one group. Regions in
+    uncoupled never join a group."""
     scores = np.stack([c["score"] for c in candidates])
     correlation = np.corrcoef(scores)
     group_of = list(range(len(candidates)))
     members = {i: [i] for i in range(len(candidates))}
+    free = [c["region"] not in uncoupled for c in candidates]
     pairs = sorted(((abs(correlation[a, b]), a, b) for a in range(len(candidates)) for b in range(a + 1, len(candidates))
-                    if candidates[a]["region"] != candidates[b]["region"] and abs(correlation[a, b]) >= COUPLED), reverse=True)
+                    if candidates[a]["region"] != candidates[b]["region"] and free[a] and free[b]
+                    and abs(correlation[a, b]) >= COUPLED), reverse=True)
     for _, a, b in pairs:
         ga, gb = group_of[a], group_of[b]
         if ga == gb:
@@ -335,10 +373,9 @@ def species_sliders(faces: Faces, regions: dict, report: bool) -> dict:
     labels = {r["id"]: r["label"] for r in regions["regions"]}
     candidates = region_candidates(faces, names, masks, labels, vertex_normals(faces), bone_regions(faces, masks), report)
     heads = len(faces.ids)
-    sliders = []
-    values = []
+    entries = []
     # Each group becomes one slider, in the place of its first candidate.
-    for group in sorted(coupled_groups(candidates), key=lambda g: g[0]):
+    for group in sorted(coupled_groups(candidates, UNCOUPLED.get(faces.species, ())), key=lambda g: g[0]):
         members = [candidates[i] for i in group]
         if len(members) == 1:
             weights = np.ones(1)
@@ -361,28 +398,105 @@ def species_sliders(faces: Faces, regions: dict, report: bool) -> dict:
                 parts = ", ".join(f"{m['id']} {m['label']} x{w:.2f}" for m, w in zip(members, weights))
                 print(f"  merged: {parts}")
         first = members[0]
-        included = np.logical_and.reduce([m["included"] for m in members])
-        low, high = RANGE_SCALE * float(score[included].min()), RANGE_SCALE * float(score[included].max())
-        low, high = limited(faces.species, first["id"], first["region"], low, high, score[included])
-        label = MERGED_LABELS.get(faces.species, {}).get(first["id"], first["label"]) if len(members) > 1 else first["label"]
-        sliders.append({
+        entries.append({
             "id": first["id"],
             "region": first["region"],
-            "label": label,
+            "label": MERGED_LABELS.get(faces.species, {}).get(first["id"], first["label"]) if len(members) > 1 else first["label"],
+            "score": score,
+            "included": np.logical_and.reduce([m["included"] for m in members]),
+            "factor": 1.0,
+            # Per part: region, bones, and coefficients over every head (0 for a head left out).
+            "parts": [{"region": m["region"], "bones": list(m["bones"]), "coefficients": m["coefficients"] * w * m["included"]}
+                      for m, w in zip(members, weights)],
+        })
+
+    entries = hand_edits(faces, names, masks, entries, report)
+    sliders = []
+    for entry in entries:
+        score, included = entry["score"], entry["included"]
+        low, high = (entry["factor"] * RANGE_SCALE * float(score[included].min()),
+                     entry["factor"] * RANGE_SCALE * float(score[included].max()))
+        low, high = limited(faces.species, entry["id"], entry["region"], low, high, score[included])
+        tab = TABS.get(faces.species, {}).get(entry["id"], entry["region"])
+        sliders.append({
+            "id": entry["id"],
+            "region": tab,
+            "label": entry["label"],
             "min": round(low, 2),
             "max": round(high, 2),
             "parts": [{
-                "region": m["region"],
-                "bones": m["bones"],
-                "coefficients": {faces.ids[h]: float(f"{m['coefficients'][h] * w:.6g}") for h in range(heads) if m["included"][h]},
-            } for m, w in zip(members, weights)],
+                "region": part["region"],
+                "bones": part["bones"],
+                **({"volumes": part["volumes"]} if "volumes" in part else {}),
+                "coefficients": {faces.ids[h]: float(f"{part['coefficients'][h]:.6g}") for h in range(heads) if part["coefficients"][h] != 0.0},
+            } for part in entry["parts"]],
         })
-        values.append(score)
-    values = np.stack(values, axis=1)
+    values = np.stack([entry["score"] for entry in entries], axis=1)
     return {
         "sliders": sliders,
         "values": {faces.ids[h]: [round(float(v), 3) for v in values[h]] for h in range(heads)},
     }
+
+
+def hand_edits(faces: Faces, names: list[str], masks: np.ndarray, entries: list[dict], report: bool) -> list[dict]:
+    """Hand edits on the built sliders: HAND_MERGES, REMOVED, PART_VOLUMES, and the order
+    by tab (TABS), each tab's own sliders first."""
+    species = faces.species
+    by_id = {entry["id"]: entry for entry in entries}
+    for kept_id, merged_ids, factor in HAND_MERGES.get(species, []):
+        group = [by_id[kept_id]] + [by_id.pop(i) for i in merged_ids]
+        # Each member's score is one standard deviation; the merged one is their sum, rescaled
+        # to one standard deviation, and a unit of it moves each member by its share of that.
+        raw = np.sum([member["score"] for member in group], axis=0)
+        spread = float(raw.std(ddof=1))
+        parts: dict[str, dict] = {}
+        for member in group:
+            for part in member["parts"]:
+                # Parts of one region add up: the mask is the same, and the unit is linear.
+                into = parts.setdefault(part["region"], {"region": part["region"], "bones": [], "coefficients": np.zeros(len(faces.ids))})
+                into["coefficients"] = into["coefficients"] + part["coefficients"] * (spread / len(group))
+                into["bones"] += [bone for bone in part["bones"] if bone not in into["bones"]]
+        kept = by_id[kept_id]
+        kept["parts"] = list(parts.values())
+        kept["score"] = raw / spread
+        kept["included"] = np.logical_and.reduce([member["included"] for member in group])
+        kept["factor"] = factor
+        kept["label"] = MERGED_LABELS.get(species, {}).get(kept_id, kept["label"])
+        if report:
+            print(f"  hand merge: {kept_id} + {', '.join(merged_ids)} (spread {spread:.2f})")
+    entries = [entry for entry in entries if entry["id"] in by_id and entry["id"] not in REMOVED.get(species, ())]
+
+    weights = faces.bone_weights()
+    for slider_id, volumes in PART_VOLUMES.get(species, {}).items():
+        part = by_id[slider_id]["parts"][0]
+        part["volumes"] = volumes
+        strength = part_strength(faces.base, volumes)
+        # The part keeps only the bones whose weighted vertices lie mostly inside its volumes.
+        kept_bones = []
+        for bone in part["bones"]:
+            if bone in faces.skin_bones:
+                column = weights[:, faces.skin_bones.index(bone)]
+                if float((column * strength).sum()) >= 0.5 * float(column.sum()):
+                    kept_bones.append(bone)
+        part["bones"] = kept_bones
+
+    region_order = {region: r for r, region in enumerate(names)}
+    tabs = TABS.get(species, {})
+    return sorted(entries, key=lambda entry: (region_order[tabs.get(entry["id"], entry["region"])], entry["id"] in tabs))
+
+
+def part_strength(points: np.ndarray, volumes: list[dict]) -> np.ndarray:
+    """A part's own volumes' strength at each point: the strongest of those it keeps (1 everywhere
+    when all are "exclude"), times one less the strongest of those it excludes."""
+    kept = [volume for volume in volumes if not volume.get("exclude")]
+    strength = np.zeros(len(points), np.float32) if kept else np.ones(len(points), np.float32)
+    for volume in kept:
+        strength = np.maximum(strength, volume_strength(points, volume))
+    excluded = np.zeros(len(points), np.float32)
+    for volume in volumes:
+        if volume.get("exclude"):
+            excluded = np.maximum(excluded, volume_strength(points, volume))
+    return strength * (1.0 - excluded)
 
 
 def slider_shape(faces: Faces, names: list[str], masks: np.ndarray, slider: dict) -> np.ndarray:
@@ -396,7 +510,10 @@ def slider_shape(faces: Faces, names: list[str], masks: np.ndarray, slider: dict
             coefficient = part["coefficients"].get(head)
             if coefficient:
                 change += coefficient * faces.drawn[h]
-        total += masks[names.index(part["region"])][:, None] * change
+        mask = masks[names.index(part["region"])]
+        if "volumes" in part:
+            mask = mask * part_strength(faces.base, part["volumes"])
+        total += mask[:, None] * change
     if not hasattr(faces, "eyeball_rings"):
         faces.eyeball_rings = eyeball_rings(faces, load_regions()["species"][faces.species])
     follow_lids(total, faces.eyeball_rings)

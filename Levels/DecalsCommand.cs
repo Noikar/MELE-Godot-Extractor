@@ -21,7 +21,7 @@ public static class DecalsCommand
             DecalComponent decal = ObjectBinary.From<DecalComponent>(e);
             foreach (StaticReceiverData r in decal.StaticReceivers)
             {
-                ExportEntry receiver = pcc.GetUExport(r.PrimitiveComponent);
+                ExportEntry receiver = pcc.GetUExport(r.Component);
                 string receiverMap = "?";
                 try
                 {

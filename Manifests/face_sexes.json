@@ -55,8 +55,8 @@
     "premades": [
      { "label": "Smooth", "head": "krogan_me1_soldier2_9cf2", "shape": {"jaw_1": -1.0, "cheeks_2": -1.0, "crown_height": -0.6} },
      { "label": "Heavy brow", "head": "krogan_me2_face_biologist_ff72", "shape": {"brow_1": 1.0, "jaw_1": 0.6, "crown_height": 0.7} },
-     { "label": "Broad", "head": "krogan_me3_kro002_soldier1_65ef", "shape": {"jaw_1": 1.0, "nose_2": 1.0, "crown_height": 0.4} },
-     { "label": "Wide-eyed", "head": "krogan_me1_sta60_amb_choras_cust04_1bc6", "shape": {"eyes_1": 1.2, "crown_height": -0.3} }
+     { "label": "Broad", "head": "krogan_me3_kro002_soldier1_65ef", "shape": {"jaw_1": 1.0, "crown_height": 0.4} },
+     { "label": "Wide-eyed", "head": "krogan_me1_sta60_amb_choras_cust04_1bc6", "shape": {"eyes_1": 1.0, "crown_height": -0.3} }
     ]
    }
   },
