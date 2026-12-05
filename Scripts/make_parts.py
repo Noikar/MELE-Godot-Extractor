@@ -65,7 +65,17 @@ FRAMES = {
 # is that file's name beside the faces file.
 SEX_BASES = {
     "turian": [{"sex": "female", "frame": "tuf", "package": NYREEN,
-                "mesh": "BIOG_TUF_HED_PROMorph_R.NYR_HED.TUF_HED_NYR_MDL", "uv_map": "turian_female_uv.bin"}],
+                "mesh": "BIOG_TUF_HED_PROMorph_R.NYR_HED.TUF_HED_NYR_MDL", "uv_map": "turian_female_uv.bin",
+                # A UV point inside each mouth-interior island (FaceSexes.cs): his in ME1's base
+                # head's layout (gums, the green inner plate, the blue tongue), hers in her own
+                # (inner mouth, tongue, teeth). Her outer skin never maps onto his: once aligned,
+                # her lips and chin lie nearest his gums and took their pink and green.
+                "inside": {"male": [[0.1142, 0.9606], [0.9759, 0.1297], [0.9382, 0.3286]],
+                           "female": [[0.0763, 0.5233], [0.2678, 0.2054], [0.9855, 0.2574]]},
+                # His eyelid island, taken only by her skin this close to her eyeball (cm): his
+                # lid is black where it tucks against the eyeball, which her open socket shows
+                # (Nyreen's and Vetra's lids are skin with a thin dark line at the eye).
+                "lid": {"male": [[0.0638, 0.0195]], "reach": 0.3}}],
 }
 # The frame each species' heads go on (humans come with ME1's sliders, chunk 6).
 HEAD_FRAMES = {"asari": "hmf", "krogan": "kro", "salarian": "sal", "turian": "tur"}
@@ -166,7 +176,8 @@ def main() -> None:
                  "format": FACES_FORMAT, "out": f"faces/{species}.bin", "heads": faces[species]}
         if species in SEX_BASES:
             entry["sexes"] = [{"sex": s["sex"], "head": f"base_{species}_{s['sex']}", "package": s["package"],
-                               "mesh": s["mesh"], "uv_map": s["uv_map"]} for s in SEX_BASES[species]]
+                               "mesh": s["mesh"], "uv_map": s["uv_map"], "inside": s["inside"], "lid": s["lid"]}
+                              for s in SEX_BASES[species]]
         parts.append(entry)
 
     # Humans: ME1's own creator (chunk 6), one entry that writes both base heads with their

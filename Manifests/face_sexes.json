@@ -1,6 +1,6 @@
 {
- "version": 1,
- "note": "The other sex's heads (alien-face-sliders.md, chunks 3-4): either a base head of her own (\"base\": a parts.json \"base\" id) that the male sliders move through its variant in the faces file and the male skin dresses through its UV map (FaceSexes.cs), plus her own sliders; or any male head (\"base\": \"male\") with her \"offset\" on top (male slider values plus warps, the same change on every head), the male sliders then her offset's warps on that shape (so they always win), then her own sliders (\"kind\": \"warp\": a warp per unit), male sliders in \"hidden_sliders\" left out, and the frame's male body with \"body_warps\". A warp moves points toward pivot + scale * (point - pivot) + move, or with a \"dome\" ellipsoid those outside it onto it toward its center, by the strength of its soft volume (the regions' ellipsoids; a mirrored copy mirrors pivot and move), each warp after the last; on a head, the eyeballs move whole by the change at their centers, and the game applies the same warps to the face bones' rest positions. Looks are a male donor head's skin (\"skin_from\") or a male head (\"head\"), plus slider values (\"shape\"; on a male head, added to the head's own). Our numbers only: points in the base head's space (glTF: meters, +X forward, +Y up, +Z the head's right), slider values, swatch picks, and head ids. Read by Scripts/face_sexes.py and the game.",
+ "version": 2,
+ "note": "The other sex's heads (alien-face-sliders.md, chunks 3-4; the shape space since version 2, face-shape-space.md): either a base head of her own (\"base\": a parts.json \"base\" id) that the male sliders move through its variant in the faces file and the male skin dresses through its UV map (FaceSexes.cs), plus her own sliders; or any male head (\"base\": \"male\") as a skin, the species' average face plus the male sliders as on a male, plus her \"offset\" (male slider values added, then warps on that shape in the head's own space, so they always win), then her own sliders (\"kind\": \"warp\": a warp per unit), male sliders in \"hidden_sliders\" left out, and the frame's male body with \"body_warps\". A warp moves points toward pivot + scale * (point - pivot) + move, or with a \"dome\" ellipsoid those outside it onto it toward its center, by the strength of its soft volume (the regions' ellipsoids; a mirrored copy mirrors pivot and move), each warp after the last; on a head, the eyeballs move whole by the change at their centers, and the game applies the same warps to the face bones' rest positions. Looks are a male donor head's skin (\"skin_from\") plus absolute slider values (\"shape\"; a slider left out is 0: her base head, or the species' average face). Our numbers only: points in the base head's space (glTF: meters, +X forward, +Y up, +Z the head's right), slider values, swatch picks, and head ids. Read by Scripts/face_sexes.py and the game.",
  "species": {
   "turian": {
    "female": {
@@ -14,16 +14,16 @@
        "radius": 0.015, "falloff": 0.007, "mirror": true }
     ],
     "default": { "label": "Default", "skin_from": "turian_me1_sta70_amb_diplomat03_7bb9",
-     "shape": {"brow_1": -0.5, "cheeks_3": 0.5, "nose_1": 0.6, "mandibles_2": -0.6, "mouth_1": -0.4, "jaw_1": 0.4, "spur_length": -0.15} },
+     "shape": {"brow_1": -0.51, "cheeks_2": 0.09, "cheeks_3": 0.4, "nose_1": 0.58, "mandibles_2": -0.6, "mouth_1": -0.29, "spur_length": -0.15} },
     "premades": [
      { "label": "Compact crest", "skin_from": "turian_me1_sta60_amb_choras_cust03_2d00",
-       "shape": {"crest_1": -1.5, "crest_2": 1.0, "nose_4": -1.0, "mandibles_1": -0.8, "cheeks_1": 0.8, "spur_length": -0.4} },
+       "shape": {"eyes_1": 0.11, "cheeks_2": 0.11, "cheeks_3": -0.07, "nose_3": -0.06, "nose_4": -1.02, "mandibles_1": -0.8, "crest_1": -1.5, "crest_2": 1.0, "spur_length": -0.4} },
      { "label": "Long face", "skin_from": "turian_me3_krona_turiansoldier_f_9f7c",
-       "shape": {"nose_1": 2.0, "jaw_1": 1.2, "mouth_2": -0.8, "cheeks_3": -1.5, "crest_1": 1.0, "spur_length": 0.4} },
+       "shape": {"eyes_2": 0.08, "cheeks_3": -1.64, "nose_1": 1.98, "mouth_1": 0.17, "mouth_2": -0.8, "crest_1": 1.0, "spur_length": 0.4} },
      { "label": "Narrow", "skin_from": "turian_me3_turian_soldier_face2_a8e6",
-       "shape": {"cheeks_1": -1.5, "nose_4": -1.5, "nose_2": -1.2, "mandibles_2": -1.5, "brow_2": 1.0, "spur_length": 0.25} },
+       "shape": {"brow_2": 1.01, "eyes_1": -0.22, "cheeks_2": -0.2, "cheeks_3": 0.12, "nose_2": -1.13, "nose_3": 0.12, "nose_4": -1.46, "mandibles_2": -1.5, "spur_length": 0.25} },
      { "label": "Sharp brow", "skin_from": "turian_me1_sta30_amb_csec03_cd49",
-       "shape": {"brow_1": 1.0, "eyes_1": -0.8, "mandibles_3": 1.0, "mouth_3": 1.0, "crest_2": -1.2} }
+       "shape": {"brow_1": 1.08, "brow_3": -0.06, "eyes_1": -0.82, "cheeks_2": 0.16, "nose_3": 0.05, "mandibles_3": 1.0, "mouth_3": 0.94, "crest_2": -1.2} }
     ]
    }
   },
@@ -36,7 +36,7 @@
      { "label": "Smaller hump", "volume": {"center": [-0.2, 1.84, 0.0], "radii": [0.3, 0.26, 0.32], "falloff": 0.08},
        "pivot": [-0.06, 1.5, 0.0], "scale": [0.82, 0.84, 0.94] }
     ],
-    "hidden_sliders": ["crest_1", "crest_2", "crest_3"],
+    "hidden_sliders": ["crest_1", "crest_2", "crest_3", "crest_4"],
     "sliders": [
      { "id": "crown_height", "region": "crest", "label": "Crown height", "min": -1.0, "max": 1.0, "kind": "warp",
        "warp": { "volume": {"center": [0.09, 1.88, 0.0], "radii": [0.3, 0.15, 0.24], "falloff": 0.04},
@@ -51,12 +51,17 @@
         "pivot": [0.1, 1.62, 0.0], "scale": [0.94, 0.94, 0.94] }
      ]
     },
-    "default": { "label": "Default", "head": "krogan_me2_npca_female_15d7", "shape": {} },
+    "default": { "label": "Default", "skin_from": "krogan_me2_npca_female_15d7",
+     "shape": {"brow_1": -0.43, "brow_2": -0.32, "brow_3": -1.42, "brow_4": -0.03, "eyes_1": -0.43, "eyes_3": 0.08, "cheeks_1": -0.63, "cheeks_2": -0.22, "cheeks_3": 1.85, "cheeks_4": -1.17, "cheeks_5": 0.17, "nose_1": -0.15, "nose_2": 1.1, "nose_4": 1.34, "mouth_1": 0.04, "mouth_2": -1.26, "mouth_3": 1.24, "jaw_1": -0.67, "jaw_2": -1.11, "nose_3": -0.48} },
     "premades": [
-     { "label": "Smooth", "head": "krogan_me1_soldier2_9cf2", "shape": {"jaw_1": -1.0, "cheeks_2": -1.0, "crown_height": -0.6} },
-     { "label": "Heavy brow", "head": "krogan_me2_face_biologist_ff72", "shape": {"brow_1": 1.0, "jaw_1": 0.6, "crown_height": 0.7} },
-     { "label": "Broad", "head": "krogan_me3_kro002_soldier1_65ef", "shape": {"jaw_1": 1.0, "crown_height": 0.4} },
-     { "label": "Wide-eyed", "head": "krogan_me1_sta60_amb_choras_cust04_1bc6", "shape": {"eyes_1": 1.0, "crown_height": -0.3} }
+     { "label": "Smooth", "skin_from": "krogan_me1_soldier2_9cf2",
+       "shape": {"brow_1": 1.57, "brow_2": -0.59, "brow_3": 0.85, "brow_4": -1.21, "eyes_1": 0.43, "eyes_3": -1.02, "cheeks_1": 1.16, "cheeks_2": -2.32, "cheeks_3": 0.25, "cheeks_4": -1.24, "cheeks_5": -0.09, "nose_1": 1.74, "nose_2": 0.81, "nose_4": -0.12, "mouth_1": 1.75, "mouth_2": -0.64, "mouth_3": -0.01, "jaw_1": -0.46, "jaw_2": -1.92, "nose_3": 0.83, "crown_height": -0.6} },
+     { "label": "Heavy brow", "skin_from": "krogan_me2_face_biologist_ff72",
+       "shape": {"brow_1": 2.34, "brow_2": -0.53, "brow_3": 0.21, "brow_4": -0.75, "eyes_1": 0.09, "eyes_3": -1.35, "cheeks_1": -0.43, "cheeks_2": -0.25, "cheeks_3": -0.12, "cheeks_4": -0.18, "cheeks_5": -1.14, "nose_1": -0.14, "nose_2": -0.29, "nose_4": -0.69, "mouth_1": -0.26, "mouth_2": 0.19, "mouth_3": -0.85, "jaw_1": 0.32, "jaw_2": 0.94, "nose_3": 1.15, "crown_height": 0.7} },
+     { "label": "Broad", "skin_from": "krogan_me3_kro002_soldier1_65ef",
+       "shape": {"brow_1": -0.14, "brow_2": 0.97, "brow_3": -0.71, "brow_4": 0.28, "eyes_1": 0.72, "eyes_3": 1.01, "cheeks_1": -1.24, "cheeks_2": 0.15, "cheeks_3": 0.26, "cheeks_4": 1.53, "cheeks_5": -0.17, "nose_1": -1.29, "nose_2": -0.29, "nose_4": 0.1, "mouth_1": -1.46, "mouth_2": 1.08, "mouth_3": 0.22, "jaw_2": 0.74, "nose_3": -0.29, "crown_height": 0.4} },
+     { "label": "Wide-eyed", "skin_from": "krogan_me1_sta60_amb_choras_cust04_1bc6",
+       "shape": {"brow_1": -0.48, "brow_2": -0.71, "brow_3": -2.36, "brow_4": 0.26, "eyes_1": -0.23, "eyes_3": 0.89, "cheeks_1": -1.01, "cheeks_2": 0.13, "cheeks_3": 1.48, "cheeks_4": 0.5, "cheeks_5": 0.45, "nose_1": -0.41, "nose_2": -0.02, "nose_4": -0.07, "mouth_1": -0.34, "mouth_3": 0.4, "jaw_1": -0.91, "nose_3": -0.67, "crown_height": -0.3} }
     ]
    }
   },
@@ -65,12 +70,17 @@
     "base": "male",
     "frame": "sal",
     "body": "body_sal_explorer",
-    "default": { "label": "Default", "head": "salarian_me2_bioface_sal1_95c5", "shape": {} },
+    "default": { "label": "Default", "skin_from": "salarian_me2_bioface_sal1_95c5",
+     "shape": {"eyes_1": -1.19, "eyes_2": -1.56, "eyes_3": -1.48, "cheeks_4": 0.54, "cheeks_5": -0.67, "nose_4": -0.34, "mouth_1": -1.19, "mouth_2": -0.15, "mouth_3": 1.29, "mouth_4": -0.55, "crest_1": 1.7, "crest_2": 0.17, "crest_3": -0.97} },
     "premades": [
-     { "label": "Teal", "head": "salarian_me1_soldier4_e34c", "shape": {} },
-     { "label": "Patterned", "head": "salarian_me1_sta20_presidium_sal03_b278", "shape": {} },
-     { "label": "Gray", "head": "salarian_me3_genericsalarian04_face_e5d0", "shape": {} },
-     { "label": "Violet", "head": "salarian_me1_sodier1_ef43", "shape": {} }
+     { "label": "Teal", "skin_from": "salarian_me1_soldier4_e34c",
+       "shape": {"eyes_1": 0.8, "eyes_2": -0.06, "eyes_3": 0.64, "cheeks_4": 0.39, "cheeks_5": 1.27, "nose_4": -0.78, "mouth_1": -0.38, "mouth_2": 1.27, "mouth_3": 0.4, "mouth_4": 1.04, "crest_1": 0.54, "crest_2": 0.74, "crest_3": 0.55} },
+     { "label": "Patterned", "skin_from": "salarian_me1_sta20_presidium_sal03_b278",
+       "shape": {"eyes_1": -0.7, "eyes_2": -0.91, "eyes_3": -1.3, "cheeks_4": -0.36, "cheeks_5": -2.13, "nose_4": 0.81, "mouth_1": -0.42, "mouth_2": -1.28, "mouth_3": 0.44, "mouth_4": -0.54, "crest_1": 0.67, "crest_2": -0.54, "crest_3": -1.17} },
+     { "label": "Gray", "skin_from": "salarian_me3_genericsalarian04_face_e5d0",
+       "shape": {"eyes_1": 0.86, "eyes_2": 0.3, "eyes_3": -0.75, "cheeks_4": -0.01, "cheeks_5": -0.28, "nose_4": -0.4, "mouth_1": -0.42, "mouth_2": 0.62, "mouth_3": -0.06, "mouth_4": 0.14, "crest_1": 1.11, "crest_2": -1.39, "crest_3": -0.2} },
+     { "label": "Violet", "skin_from": "salarian_me1_sodier1_ef43",
+       "shape": {"eyes_1": 0.33, "eyes_2": -0.43, "eyes_3": -0.62, "cheeks_4": -0.08, "cheeks_5": 0.07, "nose_4": -0.78, "mouth_1": -0.44, "mouth_2": 0.33, "mouth_3": 0.37, "mouth_4": -0.48, "crest_1": -0.11, "crest_2": -0.83, "crest_3": 1.02} }
     ]
    }
   }
