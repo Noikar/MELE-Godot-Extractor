@@ -75,8 +75,25 @@ SEX_BASES = {
                 # His eyelid island, taken only by her skin this close to her eyeball (cm): his
                 # lid is black where it tucks against the eyeball, which her open socket shows
                 # (Nyreen's and Vetra's lids are skin with a thin dark line at the eye).
-                "lid": {"male": [[0.0638, 0.0195]], "reach": 0.3}}],
+                "lid": {"male": [[0.0638, 0.0195]], "reach": 0.3},
+                # Her cheek spur (her long cheek plate and the strip under it, past the spur's root)
+                # takes his curved crest horn: no male plate reaches that far, and nearest it drew his
+                # neck's soft skin (chosen 2026-12-05). Its centerline and reach come from
+                # face_sexes.json's slider of that id (spur_curve).
+                "spur": {"male": [[0.57, 0.27]], "female": [[0.664, 0.342], [0.86, 0.55]], "slider": "spur_length"}}],
 }
+
+
+def spur_curve(species: str, sex: str, spur: dict) -> dict:
+    """A sex base's "spur" with its slider's centerline (glTF meters) and reach (its radius and
+    falloff) from face_sexes.json, so the two never drift apart."""
+    with open(os.path.join(MANIFESTS_DIR, "face_sexes.json"), encoding="utf-8") as f:
+        entry = json.load(f)["species"][species][sex]
+    slider = next(s for s in entry["sliders"] if s["id"] == spur["slider"])
+    return {"male": spur["male"], "female": spur["female"], "curve": slider["curve"],
+            "reach": round(slider["radius"] + slider["falloff"], 4)}
+
+
 # The frame each species' heads go on (humans come with ME1's sliders, chunk 6).
 HEAD_FRAMES = {"asari": "hmf", "krogan": "kro", "salarian": "sal", "turian": "tur"}
 # Heads LEX can't build (BioMorphFace.ParseProperties throws on a missing array; 2026-11-28's
@@ -175,9 +192,13 @@ def main() -> None:
         entry = {"id": f"faces_{species}", "part": "faces", "species": species, "label": f"{species} faces",
                  "format": FACES_FORMAT, "out": f"faces/{species}.bin", "heads": faces[species]}
         if species in SEX_BASES:
-            entry["sexes"] = [{"sex": s["sex"], "head": f"base_{species}_{s['sex']}", "package": s["package"],
-                               "mesh": s["mesh"], "uv_map": s["uv_map"], "inside": s["inside"], "lid": s["lid"]}
-                              for s in SEX_BASES[species]]
+            entry["sexes"] = []
+            for s in SEX_BASES[species]:
+                sex = {"sex": s["sex"], "head": f"base_{species}_{s['sex']}", "package": s["package"],
+                       "mesh": s["mesh"], "uv_map": s["uv_map"], "inside": s["inside"], "lid": s["lid"]}
+                if "spur" in s:
+                    sex["spur"] = spur_curve(species, s["sex"], s["spur"])
+                entry["sexes"].append(sex)
         parts.append(entry)
 
     # Humans: ME1's own creator (chunk 6), one entry that writes both base heads with their

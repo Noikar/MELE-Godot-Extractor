@@ -57,11 +57,21 @@ public static partial class FacesCommand
         // thin dark line at the eye).
         public Vector2[] LidMale = [];
         public float LidReach;
+        // Her cheek spur: a UV point in each of her islands it's part of (her own layout), its
+        // centerline root to tip (UE space) and reach (UE units), and a UV point in his crest horn
+        // (canonical layout). Past its root no male plate is near it, so the nearest point was his
+        // neck's soft skin; it takes his horn instead (SpurFrame).
+        public Vector2[] SpurFemale = [];
+        public Vector2[] SpurMale = [];
+        public Vector3[] SpurCurve = [];
+        public float SpurReach;
     }
 
     // The entry's "sexes": [{ "sex", "head", "package", "mesh", "uv_map"?, "uv_size"?,
     // "inside"?: { "male": [[u, v], ...], "female": [[u, v], ...] },
-    // "lid"?: { "male": [[u, v], ...], "reach": <UE units> } }].
+    // "lid"?: { "male": [[u, v], ...], "reach": <UE units> },
+    // "spur"?: { "male": [[u, v], ...], "female": [[u, v], ...], "curve": [[x, y, z] glTF meters, ...],
+    // "reach": <meters> } }].
     private static List<SexBase> ReadSexes(JsonElement entry)
     {
         List<SexBase> result = new List<SexBase>();
@@ -90,6 +100,14 @@ public static partial class FacesCommand
                 LidMale = UvPoints(sex, "lid", "male"),
                 LidReach = sex.TryGetProperty("lid", out JsonElement lid) && lid.TryGetProperty("reach", out JsonElement reach)
                     ? reach.GetSingle() : 0f,
+                SpurFemale = UvPoints(sex, "spur", "female"),
+                SpurMale = UvPoints(sex, "spur", "male"),
+                // glTF meters to UE units: swap Y and Z, times 100.
+                SpurCurve = sex.TryGetProperty("spur", out JsonElement spur) && spur.TryGetProperty("curve", out JsonElement curve)
+                    ? curve.EnumerateArray().Select(c => new Vector3(c[0].GetSingle(), c[2].GetSingle(), c[1].GetSingle()) * 100f).ToArray()
+                    : [],
+                SpurReach = spur.ValueKind == JsonValueKind.Object && spur.TryGetProperty("reach", out JsonElement spurReach)
+                    ? spurReach.GetSingle() * 100f : 0f,
             });
         }
         return result;
@@ -245,6 +263,10 @@ public static partial class FacesCommand
         (int[] Triangles, (Vector3[] Center, float[] Radius) Bounds) outer = (outside, TriangleBounds(canonical, outside));
         (int[] Triangles, (Vector3[] Center, float[] Radius) Bounds) outerNoLid = (outsideNoLid, TriangleBounds(canonical, outsideNoLid));
 
+        // Her cheek spur past its root onto his crest horn (SexBase.SpurMale).
+        SpurFrame spurFrame = SpurFrame.Build(sex, canonical, skin);
+        int spurTexels = 0;
+
         // Per covered texel, its point on her aligned surface and the canonical point nearest it.
         float[] uvs = new float[size * size * layouts.Count * 2];
         float[] distance = new float[size * size];
@@ -263,7 +285,15 @@ public static partial class FacesCommand
             float toEye = eyeballs.Length == 0 ? 0f : eyeballs.Min(e => Vector3.Distance(own, e.Center) - e.Radius);
             (int[] Triangles, (Vector3[] Center, float[] Radius) Bounds) search =
                 herInside[t] ? anywhere : toEye <= sex.LidReach ? outer : outerNoLid;
-            SurfacePoint point = Nearest(p, normal, weights, canonical, search.Triangles, search.Bounds);
+            SurfacePoint point;
+            if (spurFrame != null && spurFrame.Carry(t, own, normal, out Vector3 onHorn, out Vector3 hornNormal))
+            {
+                // Skinning is left out: her spur and his horn hang off different bones.
+                point = Nearest(onHorn, hornNormal, NoWeights, canonical, spurFrame.Horn, spurFrame.HornBounds);
+                Interlocked.Increment(ref spurTexels);
+            }
+            else
+                point = Nearest(p, normal, weights, canonical, search.Triangles, search.Bounds);
             distance[texel] = point.Distance;
             for (int l = 0; l < layouts.Count; l++)
             {
@@ -272,6 +302,8 @@ public static partial class FacesCommand
                 uvs[(texel * layouts.Count + l) * 2 + 1] = uv.Y;
             }
         });
+        if (spurFrame != null)
+            Console.WriteLine($"  her spur: {spurTexels} texels onto his crest horn.");
         float[] sorted = distance.Where((_, i) => owner[i] >= 0).OrderBy(d => d).ToArray();
         Console.WriteLine($"  {sex.Sex} UV map: {covered} of {size * size} texels hers, to the canonical surface (aligned): "
             + $"median {sorted[sorted.Length / 2]:0.##} cm, 99% {sorted[(int)(sorted.Length * 0.99)]:0.##}, worst {sorted[^1]:0.##}.");
@@ -469,6 +501,150 @@ public static partial class FacesCommand
             Console.WriteLine($"  {whose} inside: {islands.Count} island(s) at ({point.X}, {point.Y}), {found} triangles.");
         }
         return inside;
+    }
+
+    private static readonly Dictionary<string, float> NoWeights = new Dictionary<string, float>();
+
+    // Her cheek spur carried onto his crest horn (chosen 2026-12-05: the horn is a
+    // plate of about the spur's shape). Each is framed alike: its middle, its long axis (root to
+    // tip, the spur's way), across it sideways (UE Y, out of the head) and the third way, and its
+    // length and thickness; a point keeps its fraction of the length and its offset across in
+    // thicknesses. Both sides fold onto +Y: mirrored halves share their UVs.
+    private sealed class SpurFrame
+    {
+        // His horn's triangles (both sides) and their bounds, for Nearest.
+        public int[] Horn;
+        public (Vector3[] Center, float[] Radius) HornBounds;
+        private bool[] _herSpur;
+        private Vector3[] _curve;
+        private float _reach;
+        private Frame _hers;
+        private Frame _his;
+
+        private readonly struct Frame(Vector3 middle, Vector3 axis, Vector3 side, Vector3 third, float start, float length, float thickness)
+        {
+            public readonly Vector3 Middle = middle, Axis = axis, Side = side, Third = third;
+            public readonly float Start = start, Length = length, Thickness = thickness;
+        }
+
+        public static SpurFrame Build(SexBase sex, BaseMesh canonical, int[] skin)
+        {
+            if (sex.SpurFemale.Length == 0 || sex.SpurMale.Length == 0 || sex.SpurCurve.Length < 2)
+                return null;
+            SpurFrame frame = new SpurFrame { _curve = sex.SpurCurve, _reach = sex.SpurReach };
+            frame._herSpur = InsideTriangles(sex.Mesh, sex.SpurFemale, "her spur");
+            bool[] horn = InsideTriangles(canonical, sex.SpurMale, "his horn");
+            frame.Horn = Enumerable.Range(0, skin.Length / 3).Where(t => horn[t])
+                .SelectMany(t => new[] { skin[t * 3], skin[t * 3 + 1], skin[t * 3 + 2] }).ToArray();
+            frame.HornBounds = TriangleBounds(canonical, frame.Horn);
+
+            // Her spur's vertices (folded onto +Y), and his horn's on +Y.
+            int[] her = sex.Mesh.SectionTriangles[0];
+            List<Vector3> spur = new List<Vector3>();
+            HashSet<int> seen = new HashSet<int>();
+            for (int t = 0; t < her.Length / 3; t++)
+            {
+                if (!frame._herSpur[t])
+                    continue;
+                for (int k = 0; k < 3; k++)
+                {
+                    int v = her[t * 3 + k];
+                    Vector3 folded = Fold(sex.Mesh.Positions[v]);
+                    if (seen.Add(v) && frame.OnSpur(folded))
+                        spur.Add(folded);
+                }
+            }
+            Vector3 toward = sex.SpurCurve[^1] - sex.SpurCurve[0];
+            List<Vector3> hornPoints = frame.Horn.Distinct().Select(v => canonical.Positions[v]).Where(p => p.Y > 0f).ToList();
+            if (spur.Count < 3 || hornPoints.Count < 3)
+                throw new InvalidDataException($"spur: {spur.Count} of her spur's vertices, {hornPoints.Count} of his horn's");
+            frame._hers = Framed(spur, toward);
+            frame._his = Framed(hornPoints, toward);
+            Console.WriteLine($"  her spur: {spur.Count} vertices, {frame._hers.Length:0.#} long, {frame._hers.Thickness:0.##} thick; "
+                + $"his horn {frame._his.Length:0.#} long, {frame._his.Thickness:0.##} thick (UE units).");
+            return frame;
+        }
+
+        // Her own point (unaligned) and normal on triangle t, carried onto his horn, when it's on
+        // her spur past its root.
+        public bool Carry(int t, Vector3 own, Vector3 normal, out Vector3 onHorn, out Vector3 hornNormal)
+        {
+            onHorn = hornNormal = Vector3.Zero;
+            if (!_herSpur[t])
+                return false;
+            bool mirrored = own.Y < 0f;
+            Vector3 point = Fold(own);
+            if (!OnSpur(point))
+                return false;
+            Vector3 n = mirrored ? new Vector3(normal.X, -normal.Y, normal.Z) : normal;
+            Vector3 offset = point - _hers.Middle;
+            float along = (Vector3.Dot(offset, _hers.Axis) - _hers.Start) / _hers.Length;
+            float side = Vector3.Dot(offset, _hers.Side) / _hers.Thickness;
+            float third = Vector3.Dot(offset, _hers.Third) / _hers.Thickness;
+            onHorn = _his.Middle + (_his.Start + along * _his.Length) * _his.Axis
+                + (side * _his.Side + third * _his.Third) * _his.Thickness;
+            hornNormal = Vector3.Dot(n, _hers.Axis) * _his.Axis + Vector3.Dot(n, _hers.Side) * _his.Side
+                + Vector3.Dot(n, _hers.Third) * _his.Third;
+            return true;
+        }
+
+        private static Vector3 Fold(Vector3 p) => new Vector3(p.X, MathF.Abs(p.Y), p.Z);
+
+        // Within reach of the centerline and past its root (the plate before it is her cheek's,
+        // which finds his cheek plate on its own).
+        private bool OnSpur(Vector3 folded)
+        {
+            if (Vector3.Dot(folded - _curve[0], _curve[^1] - _curve[0]) < 0f)
+                return false;
+            float best = float.MaxValue;
+            for (int i = 0; i + 1 < _curve.Length; i++)
+            {
+                Vector3 a = _curve[i], b = _curve[i + 1];
+                float s = Math.Clamp(Vector3.Dot(folded - a, b - a) / Vector3.Dot(b - a, b - a), 0f, 1f);
+                best = Math.Min(best, Vector3.Distance(folded, a + (b - a) * s));
+            }
+            return best <= _reach;
+        }
+
+        // A point set's frame: its middle, its long axis (the principal one, pointing `toward`),
+        // across it along UE Y, and the third way; where it starts and ends along the axis, and
+        // its thickness (the root mean square distance from the axis).
+        private static Frame Framed(List<Vector3> points, Vector3 toward)
+        {
+            Vector3 middle = points.Aggregate(Vector3.Zero, (sum, p) => sum + p) / points.Count;
+            // The covariance's leading eigenvector, by power iteration.
+            float xx = 0f, xy = 0f, xz = 0f, yy = 0f, yz = 0f, zz = 0f;
+            foreach (Vector3 p in points)
+            {
+                Vector3 d = p - middle;
+                xx += d.X * d.X;
+                xy += d.X * d.Y;
+                xz += d.X * d.Z;
+                yy += d.Y * d.Y;
+                yz += d.Y * d.Z;
+                zz += d.Z * d.Z;
+            }
+            Vector3 axis = Vector3.Normalize(toward);
+            for (int i = 0; i < 100; i++)
+            {
+                axis = Vector3.Normalize(new Vector3(xx * axis.X + xy * axis.Y + xz * axis.Z,
+                    xy * axis.X + yy * axis.Y + yz * axis.Z, xz * axis.X + yz * axis.Y + zz * axis.Z));
+            }
+            if (Vector3.Dot(axis, toward) < 0f)
+                axis = -axis;
+            Vector3 side = Vector3.Normalize(Vector3.UnitY - Vector3.Dot(Vector3.UnitY, axis) * axis);
+            Vector3 third = Vector3.Cross(axis, side);
+            float start = float.MaxValue, end = float.MinValue, squares = 0f;
+            foreach (Vector3 p in points)
+            {
+                Vector3 d = p - middle;
+                float along = Vector3.Dot(d, axis);
+                start = Math.Min(start, along);
+                end = Math.Max(end, along);
+                squares += (d - along * axis).LengthSquared();
+            }
+            return new Frame(middle, axis, side, third, start, end - start, MathF.Sqrt(squares / points.Count));
+        }
     }
 
     // Each texel's nearest covered texel (itself when covered), by a breadth-first fill outward.
