@@ -15,12 +15,17 @@
 #   - Near-duplicates (OKLab distance under MERGE) are merged, then farthest-point sampling keeps up
 #     to PER_SLOT (about 24, a 6 x 4 grid), extremes included. Each slot is
 #     sorted by hue band, then lightness.
+#   - Stock looks (STOCK): the games' default instance values, which no harvested NPC wears, are
+#     always kept; one may be marked "start", the creator's first pick for its slot.
+#   - "skins": each head's look as Complexion sees it, so the creator can step only through heads
+#     that bake differently with the current picks (skin_looks below).
 #
 # Values are linear, as ME stores them. Numbers and our own ids only: no EA asset is copied.
 #
 # Run after the heads are exported into the project's GameData/parts/; reads and writes
 # Manifests/ from any folder:
 #   python Scripts/make_swatches.py
+import hashlib
 import json
 import math
 import os
@@ -83,6 +88,51 @@ SLOTS = {
         "headplate": {"kind": "colors", "params": [
             "KRO_HED_Helmet_Tint", "KRO_HED_Shell_Grad_Vector", "KRO_HED_Shell_Grad_Scalar"],
             "show": ["KRO_HED_Helmet_Tint", "KRO_HED_Shell_Grad_Vector"]},
+    },
+}
+# Stock looks: a slot's values on the games' own default material instances, which every NPC
+# wearing the stock head (no morph face, so never harvested) shows, and so the look players know
+# best. Always kept, ahead of the NPCs' swatches; "start" marks the creator's first pick for
+# that slot. Values read with `LexExport props <level> <instance>` (linear).
+STOCK = {
+    # No harvested NPC of these three wears their defaults either (2026-12-05): kept, with
+    # no "start", so the creator still starts their eyes at random.
+    "turian": {
+        "eyes": [
+            # TUR_HED_PROEye_Mat_1a (LE1), TUR_HED_Eye_Mat_1a (LE3): the same green.
+            {"from": "stock_le1_le3", "tints": {"EYE_Tint": [0.399293, 0.70117, 0.404541, 1.0]}},
+            # LE2's turians build on TUR_EYE_PROGarrus_Mat_1a, each overriding its tint;
+            # its own tint is kept as LE2's default.
+            {"from": "stock_le2", "tints": {"EYE_Tint": [0.21952, 0.197516, 0.436813, 1.0]}},
+        ],
+    },
+    "krogan": {
+        # KRO_EYE_PROBASE_MAT_1a: red in every game, a different strength in each.
+        "eyes": [
+            {"from": "stock_le1", "tints": {"EYE_Tint": [0.84337, 0.024223, 0.042987, 1.0]}},
+            {"from": "stock_le2", "tints": {"EYE_Tint": [1.0, 0.0, 0.0, 1.0]}},
+            {"from": "stock_le3", "tints": {"EYE_Tint": [0.529523, 0.011881, 0.000262, 1.0]}},
+        ],
+    },
+    "asari": {
+        # ASA_HED_EYE_MAT_1a (LE1, LE2) and ASA_HED_PROBase_EYE_MAT_1a (LE3): the same values.
+        "eyes": [
+            {"from": "stock_le1_le2_le3", "tints": {
+                "EYE_Iris_Colour_Vector": [0.056374, 0.002263, 0.000057, 1.0],
+                "EYE_White_Colour_Vector": [0.835528, 0.766744, 0.737205, 1.0]}},
+        ],
+    },
+    "salarian": {
+        # SAL_HED_EYE_Mat_1a. LE2 and LE3 share theirs: a gray iris around a near-black pupil (the
+        # Dantius Towers workers, LE2). LE1's iris is near black too.
+        "eyes": [
+            {"from": "stock_le2_le3", "start": True, "tints": {
+                "SAL_HED_EYE_Iris_Vector": [0.164552, 0.167965, 0.172967, 1.0],
+                "SAL_HED_EYE_Pupil_Vector": [0.007155, 0.014311, 0.025371, 1.0]}},
+            {"from": "stock_le1", "tints": {
+                "SAL_HED_EYE_Iris_Vector": [0.017936, 0.020951, 0.025371, 1.0],
+                "SAL_HED_EYE_Pupil_Vector": [0.007155, 0.014311, 0.025371, 1.0]}},
+        ],
     },
 }
 # A marking's two layers: each a channel of the marking texture (Tatt_0N) over face-mask regions
@@ -176,9 +226,10 @@ def distance(a: list[float], b: list[float]) -> float:
     return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
 
 
-def curate(candidates: list[dict], key) -> list[dict]:
+def curate(candidates: list[dict], key, seeds: int = 0) -> list[dict]:
     """Merges near-duplicates, then keeps PER_SLOT by farthest-point sampling (the most common
-    swatch first, then always the one farthest from those kept)."""
+    swatch first, then always the one farthest from those kept). The first `seeds` candidates
+    (stock looks) are always kept, and NPC swatches close to one merge into it."""
     merged = []
     for c in candidates:
         f = key(c)
@@ -190,8 +241,9 @@ def curate(candidates: list[dict], key) -> list[dict]:
             merged.append({"c": c, "f": f, "count": 1})
     if len(merged) <= PER_SLOT:
         return [m["c"] for m in merged]
-    kept = [max(merged, key=lambda m: m["count"])]
-    nearest = [distance(m["f"], kept[0]["f"]) for m in merged]
+    # Seeds never merge with each other (they're distinct by design), so they're the first entries.
+    kept = merged[:seeds] if seeds else [max(merged, key=lambda m: m["count"])]
+    nearest = [min(distance(m["f"], k["f"]) for k in kept) for m in merged]
     while len(kept) < PER_SLOT:
         i = max(range(len(merged)), key=lambda j: nearest[j])
         kept.append(merged[i])
@@ -217,16 +269,16 @@ def rounded(value):
 # SLOTS
 # ---------------------------------------------------------------
 
-def color_swatches(sources: list[dict], spec: dict) -> list[dict]:
+def color_swatches(sources: list[dict], spec: dict, stock: list[dict]) -> list[dict]:
     params = spec["params"]
     show = spec.get("show", [params[0]])
-    candidates = []
+    candidates = [dict(s, tints={p: rounded(v) for p, v in s["tints"].items()}) for s in stock]
     for source in sources:
         tints = source["tints"]
         if params[0] not in tints:
             continue
         candidates.append({"tints": {p: rounded(tints[p]) for p in params if p in tints}, "from": source["from"]})
-    kept = curate(candidates, lambda c: features(c["tints"], params))
+    kept = curate(candidates, lambda c: features(c["tints"], params), len(stock))
     swatches = [dict(c, show=[c["tints"][s][:3] for s in show if s in c["tints"]]) for c in kept]
     swatches.sort(key=lambda s: sort_key(s["show"][0]))
     return swatches
@@ -299,6 +351,44 @@ def drawn_layers(tints: dict, prefix: str) -> list[str]:
 
 
 # ---------------------------------------------------------------
+# SKINS (Complexion)
+# ---------------------------------------------------------------
+
+def slot_owned(spec: dict) -> list[str]:
+    """The parameters a slot's pick writes over the head's own (a marking's texture too)."""
+    if spec["kind"] == "marking":
+        return marking_params(spec) + [spec["texture"]]
+    return spec["params"]
+
+
+def short_hash(value) -> str:
+    return hashlib.sha1(json.dumps(value, sort_keys=True).encode("utf-8")).hexdigest()[:10]
+
+
+def skin_looks(gltf: dict, slots: dict) -> dict:
+    """A head's skin as hashes of what its bake reads: { "look": the textures and values no slot
+    owns, "own": slot -> the head's own values for that slot }. Two heads with the same look (and,
+    for each slot left unpicked, the same own values) bake the same skin with any picks.
+
+    Values no slot owns are the detail and region selectors (Addn_Mask_Vector and the like), which
+    every species' shader reads as a dot with a mask's rgb only (checked 2026-12-04 on LE1, LE2,
+    and LE3 heads), so their fourth component is left out: heads differing only there bake alike."""
+    files = carried_files(gltf)
+    owned = {name for spec in slots.values() for name in slot_owned(spec)}
+    look = []
+    own: dict[str, list] = {slot: [] for slot in slots}
+    for material in head_materials(gltf):
+        textures = {parameter: os.path.basename(files.get(path, path)) for parameter, path in material["textures"].items()}
+        tints = {name: rounded(value) for name, value in material["tints"].items()}
+        free = {name: (value[:3] if isinstance(value, list) else value) for name, value in tints.items() if name not in owned}
+        look.append([{k: v for k, v in textures.items() if k not in owned}, free])
+        for slot, spec in slots.items():
+            names = slot_owned(spec)
+            own[slot].append([{k: v for k, v in textures.items() if k in names}, {k: v for k, v in tints.items() if k in names}])
+    return {"look": short_hash(look), "own": {slot: short_hash(values) for slot, values in own.items()}}
+
+
+# ---------------------------------------------------------------
 # MAIN
 # ---------------------------------------------------------------
 
@@ -311,6 +401,8 @@ def main() -> None:
     values = json.load(open("heads.values.json", encoding="utf-8"))["heads"]
 
     sources_by_species: dict[str, list[dict]] = {}
+    # Species -> head id -> skin_looks.
+    skins: dict[str, dict] = {}
     # (game, texture path) -> shared file name: the same path names other textures in each game.
     files: dict[tuple[str, str], str] = {}
     missing = 0
@@ -327,6 +419,8 @@ def main() -> None:
         for key, file in carried_files(gltf).items():
             files[(game, key)] = os.path.basename(file)
         materials = head_materials(gltf)
+        if part["species"] in SLOTS:
+            skins.setdefault(part["species"], {})[part["id"]] = skin_looks(gltf, SLOTS[part["species"]])
         for material in materials:
             sources.append({"tints": material["tints"], "textures": material["textures"], "from": part["id"], "game": game})
         # Every other wearer's own values over the head's resolved ones, material by material: a
@@ -353,7 +447,7 @@ def main() -> None:
             if spec["kind"] == "marking":
                 species_out[species][slot] = marking_swatches(sources, spec, files)
             else:
-                species_out[species][slot] = color_swatches(sources, spec)
+                species_out[species][slot] = color_swatches(sources, spec, STOCK.get(species, {}).get(slot, []))
         print(species, ", ".join(f"{slot} {len(s)}" for slot, s in species_out[species].items()),
               f"(from {len(sources)} material sets)")
     if missing:
@@ -368,6 +462,13 @@ def main() -> None:
                 lines.append('   "%s": [\n%s\n   ]' % (slot, ",\n".join("    " + json.dumps(s) for s in swatches)))
             blocks.append('  "%s": {\n%s\n  }' % (species, ",\n".join(lines)))
         out.write(",\n".join(blocks))
+        # Each head's skin_looks, one line a head.
+        out.write('\n },\n "skins": {\n')
+        skin_blocks = []
+        for species, heads in skins.items():
+            rows = ",\n".join('   "%s": %s' % (head_id, json.dumps(look)) for head_id, look in heads.items())
+            skin_blocks.append('  "%s": {\n%s\n  }' % (species, rows))
+        out.write(",\n".join(skin_blocks))
         out.write("\n }\n}\n")
 
 
