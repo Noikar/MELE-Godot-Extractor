@@ -210,9 +210,10 @@ public class TextureCache
         // Eyelash cards. Their master (HMN_HED_LASH_Unlit_MASTER_MAT, in BIOC_Materials) is unlit
         // and alpha-blended, which skinned bakes don't carry: its color is HED_Lash_Diff_Vector
         // (black by default, and no instance sets it) through the HED_Lash_Diff opacity mask,
-        // scaled by HED_Lash_Opac_Scalar.
-        if (baseMaterial?.ObjectName.Instanced == "HMN_HED_LASH_Unlit_MASTER_MAT"
-            && LashMask(material, baseMaterial) is ExportEntry lashMask
+        // scaled by HED_Lash_Opac_Scalar. ME2's and ME3's lash instances parent to an
+        // RvrEffectsMaterialUser instead (LashMaster), which BaseMaterial doesn't follow.
+        if (material != null && LashMaster(material) is ExportEntry lashMaster
+            && LashMask(material, lashMaster) is ExportEntry lashMask
             && MaterialBaker.Pixels.Load(lashMask) is MaterialBaker.Pixels lash)
         {
             // A centimeter-wide card: 512 px is plenty.
@@ -220,8 +221,13 @@ public class TextureCache
                 lash = lash.Half();
             Vector3 lashColor = colors.GetValueOrDefault("HED_Lash_Diff_Vector", Vector3.Zero);
             float opacity = scalars.GetValueOrDefault("HED_Lash_Opac_Scalar", 1f);
+            // The masks are sRGB textures (DXT1, SRGB left on), so the shader reads their red
+            // linearized: raw, every strand's soft edge drew about twice as opaque, and the
+            // roots' band read as a solid black card (asari, whose cards hug the lid, most).
+            bool srgb = MaterialBaker.IsSrgb(lashMask);
             builder.WithUnlitShader().WithDoubleSide(true).WithAlpha(AlphaMode.BLEND)
-                .WithChannelImage(KnownChannel.BaseColor, lash.Map((_, _, d) => new Vector4(lashColor, d.X * opacity)));
+                .WithChannelImage(KnownChannel.BaseColor, lash.Map((_, _, d) =>
+                    new Vector4(lashColor, (srgb ? MaterialBaker.Linear(d.X) : d.X) * opacity)));
             Console.WriteLine($"  material {builder.Name}: eyelashes, unlit blend of {lashMask.ObjectName.Instanced} x {opacity:0.##}");
             _materials[key] = builder;
             return builder;
@@ -449,6 +455,26 @@ public class TextureCache
             if (current != null && !SharedShaders && IsGlobal(current.FileRef))
                 break;
         }
+    }
+
+    // The lash master a material renders with, or null when it isn't a lash material. Follows
+    // an RvrEffectsMaterialUser's m_pBaseMaterial as well as Parent: ME2's and ME3's lash
+    // instances hang off HMN_HED_LASH_Unlit_MASTER_MAT_USER, and missed by BaseMaterial, they
+    // went through the general shader bake, which writes no opacity: 81 of the creator's 106
+    // asari heads drew their lashes as opaque black cards.
+    private ExportEntry LashMaster(ExportEntry material)
+    {
+        for (ExportEntry current = material; current != null;)
+        {
+            if (current.ClassName == "Material")
+                return current.ObjectName.Instanced == "HMN_HED_LASH_Unlit_MASTER_MAT" ? current : null;
+            PropertyCollection props = current.GetProperties();
+            int next = current.ClassName == "RvrEffectsMaterialUser"
+                ? props.GetProp<ObjectProperty>("m_pBaseMaterial")?.Value ?? 0
+                : props.GetProp<ObjectProperty>("Parent")?.Value ?? 0;
+            current = Parent(current, next);
+        }
+        return null;
     }
 
     // A lash instance's HED_Lash_Diff (imports included: the asari's comes from BIOC_Materials),

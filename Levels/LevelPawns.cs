@@ -51,7 +51,8 @@ public partial class LevelBuilder
     // Part of every look's hash: bump it when an exporter change alters looks, so players'
     // games bake them again.
     // 5: hair keeps its opacity (TextureCache.DepthPassTranslucency).
-    private const int LookVersion = 5;
+    // 6: eyelash masks read linearized (sRGB), as ME1 draws them.
+    private const int LookVersion = 6;
 
     private readonly List<string> _pawnPatterns = new();
     private NodeBuilder _pawnsNode;

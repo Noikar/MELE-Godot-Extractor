@@ -92,7 +92,7 @@ HEAD_TEXTURE = "1024"
 # Where the heads' raw textures go, from a head's folder (heads/<species>/): textures/ beside
 # heads/, each file once by content, so heads of one base head share them.
 SHARED_TEXTURES = "../../textures"
-VERSION = 1
+VERSION = 3  # 2: eyelash masks read linearized (sRGB), as ME1 draws them; 3: ME2/ME3 lashes blend too
 
 
 def clip_args(entry: dict) -> list[str]:
