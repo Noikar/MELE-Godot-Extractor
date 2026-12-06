@@ -253,6 +253,9 @@ public static partial class FacesCommand
         Console.WriteLine($"{species}: {moved.Length} face bones, {new FileInfo(outPath).Length / 1024} KB -> {outPath}");
         foreach (SexBase sex in sexes.Where(x => x.UvMap != null))
             WriteUvMap(species, sex, canonical, variants, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outPath))!, sex.UvMap));
+        // The male head fitted onto each (FaceSexFit.cs, FaceSexFile.cs).
+        foreach (SexBase sex in sexes.Where(x => x.Fit != null))
+            WriteSexFile(species, sex, canonical, FitSex(sex, canonical), Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outPath))!, sex.Fit));
 
         if (checkFolder != null)
             Check(species, faces, variants, vertexChanges, checkFolder);

@@ -47,6 +47,8 @@ public static partial class FacesCommand
         // The UV map's file name, beside the faces file (null: none).
         public string UvMap;
         public int UvSize;
+        // The fit's file name, beside the faces file (FaceSexFile.cs; null: none).
+        public string Fit;
         // A UV point inside each mouth-interior island (gums, tongue, inner plates), his in the
         // canonical layout and hers in her own: her outer skin never takes his inside's texture.
         public Vector2[] InsideMale = [];
@@ -65,13 +67,18 @@ public static partial class FacesCommand
         public Vector2[] SpurMale = [];
         public Vector3[] SpurCurve = [];
         public float SpurReach;
+        // Her painted lid line's width per side (+Y, -Y), per 4 degrees from up around his fitted
+        // eye's axis, measured on her own head texture (her albedo darker than 0.09 walking out
+        // from her visible eye opening, smoothed over 24 degrees; floor_sheet.py, dump_floor.py)
+        // and kept in the manifest in mm, UE units here (SocketFloor).
+        public float[][] LidLine = [new float[90], new float[90]];
     }
 
-    // The entry's "sexes": [{ "sex", "head", "package", "mesh", "uv_map"?, "uv_size"?,
+    // The entry's "sexes": [{ "sex", "head", "package", "mesh", "uv_map"?, "uv_size"?, "fit"?,
     // "inside"?: { "male": [[u, v], ...], "female": [[u, v], ...] },
     // "lid"?: { "male": [[u, v], ...], "reach": <UE units> },
     // "spur"?: { "male": [[u, v], ...], "female": [[u, v], ...], "curve": [[x, y, z] glTF meters, ...],
-    // "reach": <meters> } }].
+    // "reach": <meters> }, "lid_line"?: [[mm x 90], [mm x 90]] }].
     private static List<SexBase> ReadSexes(JsonElement entry)
     {
         List<SexBase> result = new List<SexBase>();
@@ -95,6 +102,7 @@ public static partial class FacesCommand
                 Mesh = ReadBase(pcc, export, $"{game}:{export.InstancedFullPath}"),
                 UvMap = sex.TryGetProperty("uv_map", out JsonElement uvMap) ? uvMap.GetString() : null,
                 UvSize = sex.TryGetProperty("uv_size", out JsonElement uvSize) ? uvSize.GetInt32() : DefaultUvSize,
+                Fit = sex.TryGetProperty("fit", out JsonElement fit) ? fit.GetString() : null,
                 InsideMale = UvPoints(sex, "inside", "male"),
                 InsideFemale = UvPoints(sex, "inside", "female"),
                 LidMale = UvPoints(sex, "lid", "male"),
@@ -108,6 +116,9 @@ public static partial class FacesCommand
                     : [],
                 SpurReach = spur.ValueKind == JsonValueKind.Object && spur.TryGetProperty("reach", out JsonElement spurReach)
                     ? spurReach.GetSingle() * 100f : 0f,
+                LidLine = sex.TryGetProperty("lid_line", out JsonElement lidLine)
+                    ? lidLine.EnumerateArray().Select(w => w.EnumerateArray().Select(x => x.GetSingle() / 10f).ToArray()).ToArray()
+                    : [new float[90], new float[90]],
             });
         }
         return result;
@@ -208,34 +219,7 @@ public static partial class FacesCommand
 
     private static void WriteUvMap(string species, SexBase sex, BaseMesh canonical, List<Variant> variants, string outPath)
     {
-        // The male texture layouts: the canonical head's, and each other base head that's the
-        // canonical's vertices with other UVs (LE3's turian). A base head that's another mesh
-        // (LE3's asari) has none: its UVs blended through a map would cross its seams.
-        List<Vector2[]> layouts = new List<Vector2[]> { canonical.Uvs };
-        List<(string Key, int Layout)> keys = new List<(string, int)> { (canonical.Key, 0) };
-        foreach (Variant variant in variants)
-        {
-            if (variant.Mesh == canonical || variant.Mesh == sex.Mesh)
-                continue;
-            if (variant.FromCanonical == null)
-            {
-                if (variant.ToCanonical == null)
-                    keys.Add((variant.Mesh.Key, 0));
-                continue;
-            }
-            if (variant.FromCanonical.Any(p => p.Distance >= TwinTolerance))
-            {
-                Console.WriteLine($"  {variant.Mesh.Key}: another mesh, no layout in the UV map.");
-                continue;
-            }
-            keys.Add((variant.Mesh.Key, layouts.Count));
-            layouts.Add(variant.FromCanonical.Select(p => p.Of(variant.Mesh.Uvs)).ToArray());
-        }
-        foreach (Vector2[] layout in layouts)
-        {
-            if (layout.Any(uv => uv.X < 0f || uv.X > 1f || uv.Y < 0f || uv.Y > 1f))
-                throw new InvalidDataException($"{species}: a male texture layout reaches outside 0-1, which the UV map's u16s can't hold");
-        }
+        (List<Vector2[]> layouts, List<(string Key, int Layout)> keys) = MaleLayouts(species, sex, canonical, variants);
 
         // Only her skin, the first section: her eyeballs are the male's mesh with his UVs and take
         // his eye texture as it is (CharacterTint.bake_through). They share the skin's UV square,
@@ -336,6 +320,41 @@ public static partial class FacesCommand
                 writer.Write((byte)(owner[texel] >= 0 ? 1 : 0));
         });
         Console.WriteLine($"  {sex.Sex} UV map: {layouts.Count} layout(s), {new FileInfo(outPath).Length / 1024} KB -> {outPath}");
+    }
+
+    // The male texture layouts: the canonical head's, and each other base head that's the
+    // canonical's vertices with other UVs (LE3's turian), in canonical order; and which layout
+    // each male base head uses. A base head that's another mesh (LE3's asari) has none: its UVs
+    // blended through a map would cross its seams.
+    private static (List<Vector2[]> Layouts, List<(string Key, int Layout)> Keys) MaleLayouts(string species, SexBase sex,
+        BaseMesh canonical, List<Variant> variants)
+    {
+        List<Vector2[]> layouts = new List<Vector2[]> { canonical.Uvs };
+        List<(string Key, int Layout)> keys = new List<(string, int)> { (canonical.Key, 0) };
+        foreach (Variant variant in variants)
+        {
+            if (variant.Mesh == canonical || variant.Mesh == sex.Mesh)
+                continue;
+            if (variant.FromCanonical == null)
+            {
+                if (variant.ToCanonical == null)
+                    keys.Add((variant.Mesh.Key, 0));
+                continue;
+            }
+            if (variant.FromCanonical.Any(p => p.Distance >= TwinTolerance))
+            {
+                Console.WriteLine($"  {variant.Mesh.Key}: another mesh, no male texture layout.");
+                continue;
+            }
+            keys.Add((variant.Mesh.Key, layouts.Count));
+            layouts.Add(variant.FromCanonical.Select(p => p.Of(variant.Mesh.Uvs)).ToArray());
+        }
+        foreach (Vector2[] layout in layouts)
+        {
+            if (layout.Any(uv => uv.X < 0f || uv.X > 1f || uv.Y < 0f || uv.Y > 1f))
+                throw new InvalidDataException($"{species}: a male texture layout reaches outside 0-1, which the UV map's u16s can't hold");
+        }
+        return (layouts, keys);
     }
 
     // Each texel center of a size x size map in the mesh's UV layout: the triangle of `triangles`
@@ -506,10 +525,12 @@ public static partial class FacesCommand
     private static readonly Dictionary<string, float> NoWeights = new Dictionary<string, float>();
 
     // Her cheek spur carried onto his crest horn (chosen 2026-12-05: the horn is a
-    // plate of about the spur's shape). Each is framed alike: its middle, its long axis (root to
-    // tip, the spur's way), across it sideways (UE Y, out of the head) and the third way, and its
-    // length and thickness; a point keeps its fraction of the length and its offset across in
-    // thicknesses. Both sides fold onto +Y: mirrored halves share their UVs.
+    // plate of about the spur's shape). Each is framed alike, along its own curved centerline: a
+    // point keeps its fraction of the centerline's arc length, and its offset across it (in the
+    // local frame there: the tangent, across along UE Y, and the third way) in local thicknesses.
+    // A single straight axis let points of the curved spur drift outside his horn, where the
+    // nearest point fell on its edge ridge (lengthwise streaks). Both sides fold onto +Y:
+    // mirrored halves share their UVs.
     private sealed class SpurFrame
     {
         // His horn's triangles (both sides) and their bounds, for Nearest.
@@ -518,14 +539,8 @@ public static partial class FacesCommand
         private bool[] _herSpur;
         private Vector3[] _curve;
         private float _reach;
-        private Frame _hers;
-        private Frame _his;
-
-        private readonly struct Frame(Vector3 middle, Vector3 axis, Vector3 side, Vector3 third, float start, float length, float thickness)
-        {
-            public readonly Vector3 Middle = middle, Axis = axis, Side = side, Third = third;
-            public readonly float Start = start, Length = length, Thickness = thickness;
-        }
+        private Centerline _hers;
+        private Centerline _his;
 
         public static SpurFrame Build(SexBase sex, BaseMesh canonical, int[] skin)
         {
@@ -558,10 +573,11 @@ public static partial class FacesCommand
             List<Vector3> hornPoints = frame.Horn.Distinct().Select(v => canonical.Positions[v]).Where(p => p.Y > 0f).ToList();
             if (spur.Count < 3 || hornPoints.Count < 3)
                 throw new InvalidDataException($"spur: {spur.Count} of her spur's vertices, {hornPoints.Count} of his horn's");
-            frame._hers = Framed(spur, toward);
-            frame._his = Framed(hornPoints, toward);
-            Console.WriteLine($"  her spur: {spur.Count} vertices, {frame._hers.Length:0.#} long, {frame._hers.Thickness:0.##} thick; "
-                + $"his horn {frame._his.Length:0.#} long, {frame._his.Thickness:0.##} thick (UE units).");
+            frame._hers = Centerline.Of(spur, toward);
+            frame._his = Centerline.Of(hornPoints, toward);
+            Console.WriteLine($"  her spur: {spur.Count} vertices, {frame._hers.Length:0.#} long, {frame._hers.MeanThickness.X:0.##} by {frame._hers.MeanThickness.Y:0.##} thick, "
+                + $"bent {frame._hers.Bend:0} degrees; his horn {frame._his.Length:0.#} long, {frame._his.MeanThickness.X:0.##} by {frame._his.MeanThickness.Y:0.##} thick, "
+                + $"bent {frame._his.Bend:0} degrees (UE units).");
             return frame;
         }
 
@@ -572,21 +588,33 @@ public static partial class FacesCommand
             onHorn = hornNormal = Vector3.Zero;
             if (!_herSpur[t])
                 return false;
-            bool mirrored = own.Y < 0f;
-            Vector3 point = Fold(own);
-            if (!OnSpur(point))
+            if (!OnSpur(Fold(own)))
                 return false;
-            Vector3 n = mirrored ? new Vector3(normal.X, -normal.Y, normal.Z) : normal;
-            Vector3 offset = point - _hers.Middle;
-            float along = (Vector3.Dot(offset, _hers.Axis) - _hers.Start) / _hers.Length;
-            float side = Vector3.Dot(offset, _hers.Side) / _hers.Thickness;
-            float third = Vector3.Dot(offset, _hers.Third) / _hers.Thickness;
-            onHorn = _his.Middle + (_his.Start + along * _his.Length) * _his.Axis
-                + (side * _his.Side + third * _his.Third) * _his.Thickness;
-            hornNormal = Vector3.Dot(n, _hers.Axis) * _his.Axis + Vector3.Dot(n, _hers.Side) * _his.Side
-                + Vector3.Dot(n, _hers.Third) * _his.Third;
+            CarryAt(own, normal, out onHorn, out hornNormal);
             return true;
         }
+
+        // Her own point (unaligned, any side) and normal carried onto his horn, wherever it is
+        // (the spur piece's root vertices sit right at the root).
+        public void CarryAt(Vector3 own, Vector3 normal, out Vector3 onHorn, out Vector3 hornNormal)
+        {
+            Vector3 point = Fold(own);
+            Vector3 n = own.Y < 0f ? new Vector3(normal.X, -normal.Y, normal.Z) : normal;
+            (float s, Vector3 at, Vector3 tangent, Vector3 side, Vector3 third, Vector2 thickness) = _hers.Locate(point);
+            Vector3 offset = point - at;
+            float across = Vector3.Dot(offset, side) / thickness.X;
+            float up = Vector3.Dot(offset, third) / thickness.Y;
+            (Vector3 hisAt, Vector3 hisTangent, Vector3 hisSide, Vector3 hisThird, Vector2 hisThickness) = _his.At(s);
+            onHorn = hisAt + across * hisThickness.X * hisSide + up * hisThickness.Y * hisThird;
+            hornNormal = Vector3.Dot(n, tangent) * hisTangent + Vector3.Dot(n, side) * hisSide + Vector3.Dot(n, third) * hisThird;
+        }
+
+        // Whether her own point on triangle t is on her spur past its root.
+        public bool OnHerSpur(int t, Vector3 own) => _herSpur[t] && OnSpur(Fold(own));
+
+        // Her spur's root and tip (the curve's ends) on the +Y side, in UE space.
+        public Vector3 Root => _curve[0];
+        public Vector3 Tip => _curve[^1];
 
         private static Vector3 Fold(Vector3 p) => new Vector3(p.X, MathF.Abs(p.Y), p.Z);
 
@@ -605,11 +633,25 @@ public static partial class FacesCommand
             }
             return best <= _reach;
         }
+    }
 
-        // A point set's frame: its middle, its long axis (the principal one, pointing `toward`),
-        // across it along UE Y, and the third way; where it starts and ends along the axis, and
-        // its thickness (the root mean square distance from the axis).
-        private static Frame Framed(List<Vector3> points, Vector3 toward)
+    // A point set's curved centerline: the points binned along their principal axis (pointing
+    // `toward`), each bin's mean a polyline vertex (smoothed, the ends extended to the extremes),
+    // with each bin's thickness both ways across it (the root mean square offset from its middle
+    // along UE Y, and the third way): a crest horn is a wide, thin plate.
+    private sealed class Centerline
+    {
+        private Vector3[] _points;
+        private float[] _arc;
+        private Vector2[] _thickness;
+
+        public float Length => _arc[^1];
+        public Vector2 MeanThickness => _thickness.Aggregate(Vector2.Zero, (sum, t) => sum + t) / _thickness.Length;
+        // The angle between the first and last segments (degrees).
+        public float Bend => MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(_points[1] - _points[0]),
+            Vector3.Normalize(_points[^1] - _points[^2])), -1f, 1f)) * 180f / MathF.PI;
+
+        public static Centerline Of(List<Vector3> points, Vector3 toward)
         {
             Vector3 middle = points.Aggregate(Vector3.Zero, (sum, p) => sum + p) / points.Count;
             // The covariance's leading eigenvector, by power iteration.
@@ -632,18 +674,87 @@ public static partial class FacesCommand
             }
             if (Vector3.Dot(axis, toward) < 0f)
                 axis = -axis;
-            Vector3 side = Vector3.Normalize(Vector3.UnitY - Vector3.Dot(Vector3.UnitY, axis) * axis);
-            Vector3 third = Vector3.Cross(axis, side);
-            float start = float.MaxValue, end = float.MinValue, squares = 0f;
-            foreach (Vector3 p in points)
+
+            float[] along = points.Select(p => Vector3.Dot(p - middle, axis)).ToArray();
+            float low = along.Min(), high = along.Max();
+            int bins = Math.Clamp(points.Count / 10, 3, 10);
+            float width = (high - low) / bins;
+            Vector3 binSide = Vector3.Normalize(Vector3.UnitY - Vector3.Dot(Vector3.UnitY, axis) * axis);
+            Vector3 binThird = Vector3.Cross(axis, binSide);
+            List<Vector3> centers = new List<Vector3>();
+            List<Vector2> thickness = new List<Vector2>();
+            for (int k = 0; k < bins; k++)
             {
-                Vector3 d = p - middle;
-                float along = Vector3.Dot(d, axis);
-                start = Math.Min(start, along);
-                end = Math.Max(end, along);
-                squares += (d - along * axis).LengthSquared();
+                int[] inBin = Enumerable.Range(0, points.Count)
+                    .Where(i => along[i] >= low + k * width && (along[i] < low + (k + 1) * width || k == bins - 1)).ToArray();
+                if (inBin.Length == 0)
+                    continue;
+                Vector3 center = inBin.Aggregate(Vector3.Zero, (sum, i) => sum + points[i]) / inBin.Length;
+                Vector2 squares = Vector2.Zero;
+                foreach (int i in inBin)
+                {
+                    Vector3 d = points[i] - center;
+                    Vector2 across = new Vector2(Vector3.Dot(d, binSide), Vector3.Dot(d, binThird));
+                    squares += across * across;
+                }
+                centers.Add(center);
+                thickness.Add(Vector2.SquareRoot(squares / inBin.Length));
             }
-            return new Frame(middle, axis, side, third, start, end - start, MathF.Sqrt(squares / points.Count));
+            // Smoothed (ends kept), then extended half a bin past each end so it spans the points.
+            Vector3[] smooth = centers.Select((c, i) => i == 0 || i == centers.Count - 1 ? c
+                : 0.25f * centers[i - 1] + 0.5f * c + 0.25f * centers[i + 1]).ToArray();
+            Vector2[] thick = thickness.Select((t, i) => i == 0 || i == thickness.Count - 1 ? t
+                : 0.25f * thickness[i - 1] + 0.5f * t + 0.25f * thickness[i + 1]).ToArray();
+            Vector3 first = smooth[0] - Vector3.Normalize(smooth[1] - smooth[0]) * (0.5f * width);
+            Vector3 last = smooth[^1] + Vector3.Normalize(smooth[^1] - smooth[^2]) * (0.5f * width);
+            Centerline line = new Centerline
+            {
+                _points = [first, .. smooth, last],
+                _thickness = [thick[0], .. thick, thick[^1]],
+            };
+            Vector2 floor = 0.1f * new Vector2(line._thickness.Max(t => t.X), line._thickness.Max(t => t.Y));
+            line._thickness = line._thickness.Select(t => Vector2.Max(t, floor)).ToArray();
+            line._arc = new float[line._points.Length];
+            for (int i = 1; i < line._points.Length; i++)
+                line._arc[i] = line._arc[i - 1] + Vector3.Distance(line._points[i], line._points[i - 1]);
+            return line;
+        }
+
+        // The nearest point of the centerline to p: its arc-length fraction, the point, the local
+        // frame there, and the thickness.
+        public (float S, Vector3 At, Vector3 Tangent, Vector3 Side, Vector3 Third, Vector2 Thickness) Locate(Vector3 p)
+        {
+            float best = float.MaxValue, bestArc = 0f;
+            for (int i = 0; i + 1 < _points.Length; i++)
+            {
+                Vector3 a = _points[i], b = _points[i + 1];
+                float u = Math.Clamp(Vector3.Dot(p - a, b - a) / Vector3.Dot(b - a, b - a), 0f, 1f);
+                float d = Vector3.Distance(p, a + (b - a) * u);
+                if (d < best)
+                {
+                    best = d;
+                    bestArc = _arc[i] + u * (_arc[i + 1] - _arc[i]);
+                }
+            }
+            float s = bestArc / Length;
+            (Vector3 at, Vector3 tangent, Vector3 side, Vector3 third, Vector2 thickness) = At(s);
+            return (s, at, tangent, side, third, thickness);
+        }
+
+        // The point at arc-length fraction s (0 root, 1 tip), its local frame, and the thickness.
+        public (Vector3 At, Vector3 Tangent, Vector3 Side, Vector3 Third, Vector2 Thickness) At(float s)
+        {
+            float arc = Math.Clamp(s, 0f, 1f) * Length;
+            int i = 0;
+            while (i + 2 < _points.Length && _arc[i + 1] < arc)
+                i++;
+            float u = (arc - _arc[i]) / MathF.Max(_arc[i + 1] - _arc[i], 1e-6f);
+            Vector3 at = Vector3.Lerp(_points[i], _points[i + 1], u);
+            Vector3 tangent = Vector3.Normalize(_points[i + 1] - _points[i]);
+            Vector3 side = Vector3.Normalize(Vector3.UnitY - Vector3.Dot(Vector3.UnitY, tangent) * tangent);
+            Vector3 third = Vector3.Cross(tangent, side);
+            Vector2 thickness = Vector2.Lerp(_thickness[i], _thickness[i + 1], u);
+            return (at, tangent, side, third, thickness);
         }
     }
 

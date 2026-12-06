@@ -66,6 +66,8 @@ FRAMES = {
 SEX_BASES = {
     "turian": [{"sex": "female", "frame": "tuf", "package": NYREEN,
                 "mesh": "BIOG_TUF_HED_PROMorph_R.NYR_HED.TUF_HED_NYR_MDL", "uv_map": "turian_female_uv.bin",
+                # The male head fitted to her shape (FaceSexFile.cs), beside the faces file.
+                "fit": "turian_female.bin",
                 # A UV point inside each mouth-interior island (FaceSexes.cs): his in ME1's base
                 # head's layout (gums, the green inner plate, the blue tongue), hers in her own
                 # (inner mouth, tongue, teeth). Her outer skin never maps onto his: once aligned,
@@ -80,7 +82,24 @@ SEX_BASES = {
                 # takes his curved crest horn: no male plate reaches that far, and nearest it drew his
                 # neck's soft skin (chosen 2026-12-05). Its centerline and reach come from
                 # face_sexes.json's slider of that id (spur_curve).
-                "spur": {"male": [[0.57, 0.27]], "female": [[0.664, 0.342], [0.86, 0.55]], "slider": "spur_length"}}],
+                "spur": {"male": [[0.57, 0.27]], "female": [[0.664, 0.342], [0.86, 0.55]], "slider": "spur_length"},
+                # Her painted lid line's width (mm), +Y eye then -Y, per 4 degrees from up around his
+                # fitted eye's axis (toward the outer corner first), for her socket skin on his lids
+                # and floor (FaceSexSocket.cs, SocketFloor). Measured on her baked head texture by
+                # Tools/SpurPrototypes/eye_rim/dump_floor.py; measure again if the fit changes.
+                "lid_line": [[
+                              1.35, 1.43, 1.53, 1.6, 1.53, 1.48, 1.43, 1.43, 1.43, 1.4, 1.35, 1.4, 1.75, 1.83, 2.47,
+                              2.62, 2.87, 3, 3.23, 3.47, 2.72, 2.67, 2.43, 2.13, 1.53, 1.2, 1.25, 1.1, 0.92, 0.98,
+                              0.93, 0.9, 0.92, 0.97, 1.2, 1.22, 1.23, 1.22, 1.2, 1.17, 1.12, 1.1, 1.03, 1.02, 1.02,
+                              1.02, 1.05, 1.1, 1.2, 1.25, 1.32, 1.4, 1.45, 1.4, 1.32, 1.4, 1.43, 1.57, 1.48, 1.3,
+                              1.15, 0.85, 0.98, 0.65, 0.62, 0.92, 1.28, 1.42, 1.07, 1.07, 1.02, 0.97, 0.83, 0.93, 1.15,
+                              1.35, 1.47, 1.43, 1.43, 1.48, 1.47, 1.48, 1.55, 1.6, 1.53, 1.42, 1.3, 1.2, 1.2, 1.22], [
+                              1.42, 1.48, 1.58, 1.65, 1.58, 1.53, 1.48, 1.47, 1.45, 1.4, 1.35, 1.42, 1.77, 1.87, 2.52,
+                              2.67, 2.92, 3.07, 3.28, 3.48, 2.68, 2.6, 2.32, 1.98, 1.4, 1.08, 1.18, 0.92, 0.77, 0.85,
+                              0.78, 0.77, 0.73, 0.93, 1.13, 1.12, 1.12, 1.08, 1.08, 1.05, 1.03, 1.03, 1, 0.98, 1,
+                              1, 1, 1.05, 1.13, 1.18, 1.25, 1.33, 1.4, 1.33, 1.25, 1.38, 1.42, 1.4, 1.5, 1.35,
+                              1.3, 1, 1.15, 0.95, 0.75, 1.05, 1.32, 1.4, 1.03, 1.05, 1, 0.93, 0.8, 0.95, 1.13,
+                              1.33, 1.48, 1.42, 1.45, 1.47, 1.5, 1.53, 1.57, 1.67, 1.58, 1.48, 1.37, 1.27, 1.28, 1.28]]}],
 }
 
 
@@ -196,8 +215,12 @@ def main() -> None:
             for s in SEX_BASES[species]:
                 sex = {"sex": s["sex"], "head": f"base_{species}_{s['sex']}", "package": s["package"],
                        "mesh": s["mesh"], "uv_map": s["uv_map"], "inside": s["inside"], "lid": s["lid"]}
+                if "fit" in s:
+                    sex["fit"] = s["fit"]
                 if "spur" in s:
                     sex["spur"] = spur_curve(species, s["sex"], s["spur"])
+                if "lid_line" in s:
+                    sex["lid_line"] = s["lid_line"]
                 entry["sexes"].append(sex)
         parts.append(entry)
 

@@ -402,6 +402,109 @@ class FromMale:
         return points, np.concatenate(triangles)
 
 
+class SexFit:
+    """Another sex's fit file (FaceSexFile.cs, "MEZS" version 2): the male head fitted to her
+    shape (her round eye rims and his pressed plate in), her face bones, Nyreen's mandible plate,
+    her eye texture's UVs on his eyeballs, and her socket skin's UVs on his lids and floor."""
+
+    def __init__(self, path: str):
+        with open(path, "rb") as f:
+            data = f.read()
+        self._data, self._at = data, 4
+        if data[:4] != b"MEZS" or self._u32() != 2:
+            raise ValueError(f"{path}: not a version 2 fit file")
+        self.species, self.sex, self.base = self._string(), self._string(), self._string()
+        n = self._u32()
+        self.offset = self._floats(n * 3).reshape(n, 3)
+        self.almond = self._floats(n * 3).reshape(n, 3)
+        self.eye_uvs = self._floats(n * 2).reshape(n, 2)
+        self.floor_uvs = self._floats(n * 2).reshape(n, 2)
+        self.floor_flags = np.frombuffer(data, np.uint8, n, self._at).astype(np.int32)
+        self._at += n
+        self.bones = {}
+        for _ in range(self._u32()):
+            name = self._string()
+            self.bones[name] = self._floats(3)
+        self.plate_bones = [self._string() for _ in range(self._u32())]
+        p = self._u32()
+        self.plate_positions = self._floats(p * 3).reshape(p, 3)
+        self.plate_normals = self._floats(p * 3).reshape(p, 3)
+        skin = np.frombuffer(data, np.uint8, p * 8, self._at).reshape(p, 8)
+        self._at += p * 8
+        self.plate_skin_index, self.plate_skin_weight = skin[:, :4].astype(np.int32), skin[:, 4:].astype(np.float32) / 255.0
+        self.plate_uvs = self._floats(p * 2).reshape(p, 2)
+        t = self._u32()
+        self.plate_triangles = np.frombuffer(data, np.uint32, t * 3, self._at).reshape(t, 3).astype(np.int64)
+        self._at += t * 12
+        anchors = np.frombuffer(data, np.uint8, p * 4 * 8, self._at).reshape(p, 4, 8)
+        self._at += p * 4 * 8
+        self.plate_anchors = anchors[:, :, :4].copy().view(np.uint32)[:, :, 0].astype(np.int64)
+        self.plate_anchor_weights = anchors[:, :, 4:].copy().view(np.float32)[:, :, 0]
+
+    def _u32(self) -> int:
+        value = struct.unpack_from("<I", self._data, self._at)[0]
+        self._at += 4
+        return value
+
+    def _string(self) -> str:
+        n = struct.unpack_from("<H", self._data, self._at)[0]
+        self._at += 2 + n
+        return self._data[self._at - n:self._at].decode("utf-8")
+
+    def _floats(self, n: int) -> np.ndarray:
+        values = np.frombuffer(self._data, np.float32, n, self._at).copy()
+        self._at += n * 4
+        return values
+
+
+class Fitted(FromMale):
+    """Another sex drawn on any male skin's own head mesh, fitted to her shape
+    (plan-female-turian-from-male.md; the female turian). Her head, in the skin's own order:
+      1. everywhere (not only the regions): the canonical base plus her offset, so the skin's
+         own shape plays no part; the almond eyes scaled by her Eye shape (1: all of it);
+      2. the male sliders' values (absolute) as on a male;
+      3. Nyreen's mandible plate moved by the sliders' change at the pressed vertices it follows,
+         then her curve sliders.
+    Her face bones take the file's rests; her eyeballs show her eye texture at the file's UVs."""
+
+    def __init__(self, species: str, sex: str, fit_file: str):
+        super().__init__(species, sex)
+        self.fit = SexFit(os.path.join(PARTS, "faces", fit_file))
+        self.eyes = np.isin(self.faces.section_of(), self.rigid_sections)
+
+    def head(self, skin: str, shape: dict[str, float] | None = None, female: bool = True) -> tuple:
+        """Her head on a skin: positions, UVs, triangles (the skin's own order), the .glb's path,
+        her mandible plate (positions, UVs in her own layout, triangles), which of the head's
+        vertices are eyeballs with their eye texture UVs, and its socket floor (per vertex 0 off
+        it, 1 on it, 2 on its edge; her head texture's UVs)."""
+        path = os.path.join(PARTS, "heads", self.species, skin + ".glb")
+        positions, uvs, triangles = head_in_game_order(path)
+        shape = shape or {}
+        own = self.faces.drawn[self.faces.ids.index(skin)]
+        sliders = np.zeros_like(own)
+        for slider_id, value in shape.items():
+            if slider_id not in self.own_sliders and value:
+                sliders += self.unit(slider_id) * value
+        eye_shape = shape.get("eye_shape", 1.0)
+        change = self.fit.offset - own + (eye_shape - 1.0) * self.fit.almond + sliders
+        result = positions + self.carry(change, skin)
+
+        # Her plate follows the sliders' change at the pressed vertices it's anchored to, then her
+        # curve sliders (spur_length).
+        plate = self.fit.plate_positions + (sliders[self.fit.plate_anchors] * self.fit.plate_anchor_weights[:, :, None]).sum(axis=1)
+        base = self.fit.plate_positions
+        for slider_id, value in shape.items():
+            slider = self.own_sliders.get(slider_id)
+            if slider is not None and slider.get("kind") == "curve" and value:
+                plate = plate + curve_change(base, slider, value)
+        eyes = self.carry(self.eyes[:, None].astype(np.float32), skin)[:, 0] > 0.5
+        eye_uvs = self.carry(self.fit.eye_uvs, skin)
+        floor = self.carry(self.fit.floor_flags[:, None].astype(np.float32), skin)[:, 0]
+        floor_uvs = self.carry(self.fit.floor_uvs, skin)
+        return (result, uvs, triangles, path, (plate, self.fit.plate_uvs, self.fit.plate_triangles), (eyes, eye_uvs),
+                (np.round(floor).astype(np.int32), floor_uvs))
+
+
 def part_out(part_id: str) -> str:
     with open(os.path.join(MANIFESTS_DIR, "parts.json"), encoding="utf-8") as f:
         return next(p["out"] for p in json.load(f)["parts"] if p["id"] == part_id)
@@ -416,6 +519,73 @@ def textured(path: str, folder: str) -> str:
     out = os.path.join(folder, os.path.basename(path) + ".png")
     Image.fromarray((skin_albedo(path) * 255).astype(np.uint8)).save(out)
     return out
+
+
+def her_eye_texture(base_part: str) -> Image.Image:
+    """Her own base head's baked eye texture (the female turian's: Nyreen's)."""
+    glb = Glb(os.path.join(PARTS, part_out(base_part)))
+    for material in glb.json["materials"]:
+        if "eye" in material["name"].lower():
+            return glb.image(material["pbrMetallicRoughness"]["baseColorTexture"]["index"]).convert("RGB")
+    raise ValueError(f"{base_part}: no eye material")
+
+
+def fitted_sheets(args: argparse.Namespace, focus: np.ndarray, work: str, tag: str) -> None:
+    """Sheets of a sex drawn on the male heads fitted to her (Fitted): each look in its skin, over
+    a texture atlas of four (the skin; her eye; her head texture for her mandible plate; her head
+    texture in the skin's underskin hue for her socket floor, the floor's triangles drawn as their
+    own surface on copies of their vertices)."""
+    data = load_sexes()[args.species][args.sex]
+    female = Fitted(args.species, args.sex, args.fit)
+    eye = her_eye_texture(data["base"]).resize((1024, 1024))
+    her_albedo = skin_albedo(os.path.join(PARTS, part_out(data["base"])))
+    her_tex = Image.fromarray((her_albedo * 255).astype(np.uint8)).resize((1024, 1024))
+    looks = [data["default"]] + data.get("premades", [])
+    if args.donors:
+        looks = [{"label": d.replace(args.species + "_", ""), "skin_from": d, "shape": looks[0].get("shape", {})}
+                 for d in args.donors.split(",")]
+    views = args.views.split(",")
+    quarter = np.array([0.25, 1.0], np.float32)
+    for view in views:
+        tiles = []
+        for i, look in enumerate(looks):
+            positions, uvs, triangles, path, (plate, plate_uvs, plate_triangles), (eyes, eye_uvs), (floor, floor_uvs) = female.head(
+                look["skin_from"], look.get("shape"))
+            atlas_uvs = uvs * quarter
+            atlas_uvs[eyes] = eye_uvs[eyes] * quarter + np.array([0.25, 0.0], np.float32)
+            # The floor: its triangles (all three on it, one not on its edge) on copies of their vertices.
+            on_floor = (floor[triangles] > 0).all(axis=1) & (floor[triangles] == 1).any(axis=1)
+            used = np.unique(triangles[on_floor])
+            remap = np.full(len(positions), -1)
+            remap[used] = len(positions) + np.arange(len(used))
+            floor_start = len(positions) + len(used)
+            points = np.concatenate([positions, positions[used], plate])
+            all_uvs = np.concatenate([atlas_uvs, floor_uvs[used] * quarter + np.array([0.75, 0.0], np.float32),
+                                      plate_uvs * quarter + np.array([0.5, 0.0], np.float32)])
+            all_triangles = np.concatenate([triangles[~on_floor], remap[triangles[on_floor]], plate_triangles + floor_start])
+            skin_tex = skin_albedo(path)
+            # The skin's own underskin hue: its texels at the floor's own UVs, over their mean.
+            th, tw = skin_tex.shape[:2]
+            under = np.array([skin_tex[int(np.clip(uv[1] * th, 0, th - 1)), int(np.clip(uv[0] * tw, 0, tw - 1))] for uv in uvs[used]]).mean(axis=0)
+            hue = under / max(under.mean(), 1e-6)
+            tinted = np.clip(her_albedo.mean(axis=2)[..., None] * hue, 0, 1)
+            atlas = Image.new("RGB", (4096, 1024))
+            atlas.paste(Image.fromarray((skin_tex * 255).astype(np.uint8)).resize((1024, 1024)), (0, 0))
+            atlas.paste(eye, (1024, 0))
+            atlas.paste(her_tex, (2048, 0))
+            atlas.paste(Image.fromarray((tinted * 255).astype(np.uint8)).resize((1024, 1024)), (3072, 0))
+            texture = os.path.join(work, f"atlas_{i}.png")
+            atlas.save(texture)
+            tile = os.path.join(work, f"{view}_{i}.png")
+            render(all_triangles, [points], [view], tile, labels=[look["label"]], size=args.size, focus=[focus], uvs=all_uvs,
+                   textures=[texture])
+            tiles.append(Image.open(tile).convert("RGB"))
+        columns = min(len(tiles), 6)
+        rows = (len(tiles) + columns - 1) // columns
+        sheet = Image.new("RGB", (columns * tiles[0].width, rows * tiles[0].height))
+        for i, tile in enumerate(tiles):
+            sheet.paste(tile, ((i % columns) * tile.width, (i // columns) * tile.height))
+        sheet.save(os.path.join(args.out, f"{tag}_fit_{view}.png"))
 
 
 def male_sheets(args: argparse.Namespace, focus: np.ndarray, work: str, tag: str) -> None:
@@ -475,10 +645,17 @@ def main() -> None:
     parser.add_argument("--body", action="store_true")
     parser.add_argument("--sliders", action="store_true")
     parser.add_argument("--view", default="three_quarter")
+    parser.add_argument("--fit", help="a fit file in faces/ (turian_female.bin): draw her on the male heads fitted to her")
+    parser.add_argument("--views", default="front,three_quarter,profile")
+    parser.add_argument("--size", type=int, default=300)
+    parser.add_argument("--focus", help="x,y,z,half size (glTF meters): frame this instead of the head")
     args = parser.parse_args()
-    focus = FOCUS.get(args.species)
+    focus = np.array([float(x) for x in args.focus.split(",")], np.float32) if args.focus else FOCUS.get(args.species)
     work = tempfile.mkdtemp(prefix="female_")
     tag = f"{args.species}_{args.sex}"
+    if args.fit:
+        fitted_sheets(args, focus, work, tag)
+        return
     if load_sexes()[args.species][args.sex]["base"] == "male":
         male_sheets(args, focus, work, tag)
         return

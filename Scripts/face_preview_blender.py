@@ -106,6 +106,9 @@ DIRECTIONS = {
     "low": Vector((0.64, 0.64, -0.42)),
     "low_back": Vector((-0.64, 0.64, -0.42)),
     "back": Vector((-0.7, 0.7, 0.15)),
+    # The glTF +Z side's three-quarter and low views (the female turian's eye-rim sheets).
+    "other_three_quarter": Vector((math.cos(math.radians(40)), -math.sin(math.radians(40)), 0.15)),
+    "other_low": Vector((0.64, -0.64, -0.42)),
 }
 
 for f in range(len(frames)):
