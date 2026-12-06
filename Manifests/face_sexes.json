@@ -8,7 +8,9 @@
     "frame": "tuf",
     "body": "body_tuf_nyreen",
     "uv_map": "turian_female_uv.bin",
+    "fit": "turian_female.bin",
     "sliders": [
+     { "id": "eye_shape", "region": "eyes", "label": "Eye shape", "min": 0.0, "max": 1.0, "default": 1.0, "kind": "unit" },
      { "id": "spur_length", "region": "cheeks", "label": "Cheek spur length", "min": -0.4, "max": 0.4, "kind": "curve",
        "curve": [[-0.0128, 1.7256, 0.0716], [-0.0205, 1.7461, 0.0756], [-0.0454, 1.7431, 0.0855], [-0.0609, 1.7509, 0.0953], [-0.0769, 1.7609, 0.0996], [-0.0911, 1.7789, 0.1018]],
        "radius": 0.015, "falloff": 0.007, "mirror": true }

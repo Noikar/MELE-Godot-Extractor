@@ -733,6 +733,30 @@ public static partial class FacesCommand
             Console.WriteLine($"    socket floor ({(side > 0f ? "+Y" : "-Y")}): {idx.Length} vertices, {floorTriangles.Length / 3} triangles; "
                 + $"opening centers ours {co.X * 10f:0.0}, {co.Y * 10f:0.0} mm, hers {ch.X * 10f:0.0}, {ch.Y * 10f:0.0}; {off} pulled back onto her island.");
         }
+
+        // Each floor vertex's seam twins (other islands' copies at its position) take its flag and
+        // UV: LE3's re-unwrapped turian lists the same vertices split at other seams, and through
+        // the variant map some of its floor vertices land on a twin outside the lid island, which
+        // left 54 of the 280 floor triangles to his skin. With the twins flagged, every layout gets
+        // the same 282 (one more per eye: a skin triangle at the corner whose corners all lie on it).
+        int[] weld = WeldIds(his.Positions);
+        Dictionary<int, int> flaggedAt = new Dictionary<int, int>();
+        for (int v = 0; v < n; v++)
+        {
+            if (flags[v] > 0)
+                flaggedAt.TryAdd(weld[v], v);
+        }
+        int twins = 0;
+        for (int v = 0; v < n; v++)
+        {
+            if (flags[v] == 0 && flaggedAt.TryGetValue(weld[v], out int twin))
+            {
+                flags[v] = flags[twin];
+                uvs[v] = uvs[twin];
+                twins++;
+            }
+        }
+        Console.WriteLine($"    socket floor: {twins} seam twins flagged.");
         return (uvs, flags);
     }
 
