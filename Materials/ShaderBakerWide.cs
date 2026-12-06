@@ -562,10 +562,13 @@ public static partial class ShaderBaker
     {
         private readonly CompiledShader _shader;
         private readonly Vector256<float>[] _inputs, _variants, _outputs;
+        // The shader's constants, copied: SetLightColor changes this machine's only.
+        private readonly Vector256<float>[] _constants;
 
         public WideMachine(CompiledShader shader)
         {
             _shader = shader;
+            _constants = (Vector256<float>[])shader.WideConstants.Clone();
             _inputs = new Vector256<float>[shader.InputValues.Length * 4];
             for (int r = 0; r < shader.InputValues.Length; r++)
             {
@@ -629,7 +632,16 @@ public static partial class ShaderBaker
             _variants[4 * run + 3] = w;
         }
 
-        public void Run() => _shader.Wide(_inputs, _variants, _shader.WideConstants, _outputs);
+        // The light's color from now on: white (1) or off (0). Its falloff exponent stays.
+        public void SetLightColor(float value)
+        {
+            if (_shader.LightColorRegister < 0)
+                return;
+            for (int c = 0; c < 3; c++)
+                _constants[4 * _shader.LightColorRegister + c] = Vector256.Create(value);
+        }
+
+        public void Run() => _shader.Wide(_inputs, _variants, _constants, _outputs);
 
         // Run k's o0 or o2 at one lane.
         public Vector4 Color(int run, int lane) => Lane(8 * run, lane);

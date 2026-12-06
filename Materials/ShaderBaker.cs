@@ -374,6 +374,8 @@ public static partial class ShaderBaker
                 Span<float> u = stackalloc float[Lanes], v = stackalloc float[Lanes];
                 // The normal, and the camera across it and tilted from it, by component and lane.
                 Span<float> n = stackalloc float[3 * Lanes], across = stackalloc float[3 * Lanes], tilted = stackalloc float[3 * Lanes];
+                // The lit runs' colors, by run and lane.
+                Span<Vector4> lit = stackalloc Vector4[3 * Lanes];
                 for (int x0 = 0; x0 < specularWidth; x0 += Lanes)
                 {
                     for (int lane = 0; lane < Lanes; lane++)
@@ -400,7 +402,14 @@ public static partial class ShaderBaker
                         Vector256.Create<float>(across[(2 * Lanes)..]), Vector256<float>.Zero);
                     lightMachine.SetVariant(2, Vector256.Create<float>(tilted[..Lanes]), Vector256.Create<float>(tilted[Lanes..(2 * Lanes)]),
                         Vector256.Create<float>(tilted[(2 * Lanes)..]), Vector256<float>.Zero);
+                    // Lit, then with the light off (MeasureSpecular): only the light's part is solved.
                     lightMachine.Run();
+                    for (int lane = 0; lane < Lanes; lane++)
+                        for (int run = 0; run < 3; run++)
+                            lit[run * Lanes + lane] = lightMachine.Color(run, lane);
+                    lightMachine.SetLightColor(0f);
+                    lightMachine.Run();
+                    lightMachine.SetLightColor(1f);
                     for (int lane = 0; lane < Lanes && x0 + lane < specularWidth; lane++)
                     {
                         int x = x0 + lane;
@@ -409,7 +418,8 @@ public static partial class ShaderBaker
                         specularPower[i] = 1f;
                         if (albedo[fy * width + fx].A == 0)
                             continue;
-                        (specularColor[i], specularPower[i]) = SolveSpecular(lightMachine.Color(0, lane), lightMachine.Color(1, lane), lightMachine.Color(2, lane));
+                        (specularColor[i], specularPower[i]) = SolveSpecular(lit[lane] - lightMachine.Color(0, lane),
+                            lit[Lanes + lane] - lightMachine.Color(1, lane), lit[2 * Lanes + lane] - lightMachine.Color(2, lane));
                     }
                 }
                 return lightMachine;
@@ -489,12 +499,19 @@ public static partial class ShaderBaker
 
     // A texel's specular color and power, from the dominant light's shader lit along the normal
     // n: with the camera along n (R·L = 1), across it (R·L clamps to the shader's 0.0001), and
-    // at PowerCosine. The first two differ by the color, the last two by the power.
+    // at PowerCosine. The first two differ by the color, the last two by the power. Each camera
+    // runs again with the light off, and that is taken out first: some shaders add a glow that
+    // follows the camera but not the light (the human faces' red rim, strongest across the
+    // normal), which the solve would otherwise subtract from the color (leaving it cyan) and
+    // read as a wide highlight.
     private static (Vector3 Color, float Power) MeasureSpecular(Machine machine, Vector2 uv, Vector3 n)
     {
         (Vector3 across, Vector3 tilted) = SpecularCameras(n);
         machine.RunLit(uv, n, n, across, tilted, out Vector4 full, out Vector4 none, out Vector4 partial);
-        return SolveSpecular(full, none, partial);
+        machine.SetLightColor(0f);
+        machine.RunLit(uv, n, n, across, tilted, out Vector4 fullUnlit, out Vector4 noneUnlit, out Vector4 partialUnlit);
+        machine.SetLightColor(1f);
+        return SolveSpecular(full - fullUnlit, none - noneUnlit, partial - partialUnlit);
     }
 
     // A straight-on color capped at a little over what the 30° (near) and 45° (far) cameras'
@@ -987,6 +1004,9 @@ public static partial class ShaderBaker
         // view matrix (so o2 is the tangent-space normal), and zero for the rest. Ambient is
         // set per run by the machine.
         public int AmbientRegister = -1;
+        // LightColorAndFalloffExponent's register (white here); the specular bake turns it off
+        // per run to tell the light's part from what the shader draws without it.
+        public int LightColorRegister = -1;
 
         public float[] Constants(Func<int, double[]> vector, Func<int, double[]> scalar)
         {
@@ -1019,6 +1039,7 @@ public static partial class ShaderBaker
                 else if (name == "LightColorAndFalloffExponent")
                 {
                     // A white light, for the specular bake.
+                    LightColorRegister = offset / 16;
                     for (int c = 0; c < 4; c++)
                         cb[offset / 4 + c] = 1f;
                 }
@@ -1077,7 +1098,7 @@ public static partial class ShaderBaker
     // operations the interpreter did, so the bakes are bit-identical.
     private sealed class CompiledShader
     {
-        public readonly int AmbientRegister, Temps, Inputs, ConstantCount, Length;
+        public readonly int AmbientRegister, LightColorRegister, Temps, Inputs, ConstantCount, Length;
         // Without Runs: everything before the first read of AmbientColorAndSkyFactor is the same
         // at either ambient, so it runs once per texel and only the rest runs twice.
         public readonly int Split;
@@ -1105,6 +1126,7 @@ public static partial class ShaderBaker
             Instruction[] code = program.Code.ToArray();
             Length = code.Length;
             AmbientRegister = program.AmbientRegister;
+            LightColorRegister = program.LightColorRegister;
             Temps = Math.Max(program.Temps, 1);
             ConstantCount = constants.Length / 4;
 
@@ -1649,6 +1671,13 @@ public static partial class ShaderBaker
         {
             foreach (int register in _shader.CameraRegisters)
                 _v[register] = new Vector4(camera, 0f);
+        }
+
+        // The light's color from now on: white (1) or off (0). Its falloff exponent stays.
+        public void SetLightColor(float value)
+        {
+            if (_shader.LightColorRegister >= 0)
+                _cb[_shader.LightColorRegister] = new Vector4(value, value, value, _cb[_shader.LightColorRegister].W);
         }
 
         // Runs the shader at one UV with ambient at 0 (emit) and at 1 (lit, and the normal);
