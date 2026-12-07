@@ -360,7 +360,7 @@ class SexFit:
 
 class Fitted(FromMale):
     """Another sex drawn on any male skin's own head mesh, fitted to her shape
-    (plan-female-turian-from-male.md; the female turian). Her head, in the skin's own order:
+    (.claude/rules/characters.md, "Other sexes"; the female turian). Her head, in the skin's own order:
       1. everywhere (not only the regions): the canonical base plus her offset, so the skin's
          own shape plays no part; the almond eyes scaled by her Eye shape (1: all of it);
       2. the male sliders' values (absolute) as on a male;

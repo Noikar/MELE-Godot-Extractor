@@ -2,9 +2,9 @@ using System.Numerics;
 
 namespace LexExport;
 
-// Her eye sockets on the fitted head (handoff-female-turian-from-male.md, "The plate opening around
-// the eyes" and "The socket floor"; prototypes in Tools/SpurPrototypes/eye_rim, ringmap3.py and
-// floor_sheet.py, which these follow step for step):
+// Her eye sockets on the fitted head (.claude/rules/characters.md, "Other sexes"; prototypes
+// ringmap3.py and floor_sheet.py, which these follow step for step, are in git history at b0de7a3,
+// Tools/SpurPrototypes/eye_rim/):
 //
 //   - RimToHers: the plate opening around each eye made Nyreen's (round), the lid openings left as
 //     they are. Seen down his eye's axis, his skin's rings by hops from the lid margin: ring 2 is

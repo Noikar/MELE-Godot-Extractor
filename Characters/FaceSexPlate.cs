@@ -2,8 +2,9 @@ using System.Numerics;
 
 namespace LexExport;
 
-// Her whole mandible plate (Route B, chosen 2026-12-06; prototype
-// Tools/SpurPrototypes/spur_route_b.py, which this follows): Nyreen's own cheek plate and spur, drawn
+// Her whole mandible plate (Route B, chosen 2026-12-06; its prototype spur_route_b.py, and Route
+// A's loft, the fallback, are in git history at b0de7a3, Tools/SpurPrototypes/): Nyreen's own
+// cheek plate and spur, drawn
 // with her own head texture on every skin, and his plate pressed under it so none of it shows.
 //
 //   - Her plate: the whole UV island reached from her triangles whose every vertex has at least

@@ -80,7 +80,8 @@ SEX_BASES = {
                 # Her painted lid line's width (mm), +Y eye then -Y, per 4 degrees from up around his
                 # fitted eye's axis (toward the outer corner first), for her socket skin on his lids
                 # and floor (FaceSexSocket.cs, SocketFloor). Measured on her baked head texture by
-                # Tools/SpurPrototypes/eye_rim/dump_floor.py; measure again if the fit changes.
+                # Tools/SpurPrototypes/eye_rim/dump_floor.py (git history, b0de7a3); measure again if
+                # the fit changes.
                 "lid_line": [[
                               1.35, 1.43, 1.53, 1.6, 1.53, 1.48, 1.43, 1.43, 1.43, 1.4, 1.35, 1.4, 1.75, 1.83, 2.47,
                               2.62, 2.87, 3, 3.23, 3.47, 2.72, 2.67, 2.43, 2.13, 1.53, 1.2, 1.25, 1.1, 0.92, 0.98,

@@ -3,7 +3,7 @@ using System.Text;
 
 namespace LexExport;
 
-// Another sex drawn as the male head fitted to her shape (plan-female-turian-from-male.md): what
+// Another sex drawn as the male head fitted to her shape (.claude/rules/characters.md, "Other sexes"): what
 // the game needs to draw her on any male skin's own head mesh, so every skin keeps its own
 // albedo, normal, and specular maps in its own layout. Her shape is the fit (FaceSexFit.cs); her
 // mandible plate and its spur, which no male head has, are Nyreen's own, in her texture; her lids

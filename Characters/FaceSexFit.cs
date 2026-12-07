@@ -5,7 +5,7 @@ namespace LexExport;
 
 // The male canonical head fitted onto another sex's base head (the female turian, Nyreen), so she
 // can be drawn as a male head of her shape and wear every male skin in its own layout
-// (plan-female-turian-from-male.md). The faces command writes the result beside the faces file
+// (.claude/rules/characters.md, "Other sexes"). The faces command writes the result beside the faces file
 // (FaceSexFile.cs).
 //
 // The method is embedded deformation (Sumner, Schmid and Pauly 2007):
