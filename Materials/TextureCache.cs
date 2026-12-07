@@ -957,6 +957,19 @@ public class TextureCache
             extras["tints"] = tints;
             notes.Add($"{tints.Count} tints");
         }
+        // The values the baked specular map was made with, of the parameters it scales with
+        // (SpecularTints), so the game can scale it to another value without baking it again.
+        if (bake != null)
+        {
+            JsonObject specularTints = new JsonObject();
+            foreach (string parameter in SpecularTints)
+            {
+                if ((Parameter(parameter) ?? ParameterDefault(map, parameter)) is double[] value)
+                    specularTints[parameter] = new JsonArray(Enumerable.Range(0, 4).Select(i => (JsonNode)value[Math.Min(i, value.Length - 1)]).ToArray());
+            }
+            if (specularTints.Count > 0)
+                extras["specular_tints"] = specularTints;
+        }
         if (bake != null)
         {
             extras["bake_size"] = new JsonArray(bake.Width, bake.Height);
@@ -1027,6 +1040,12 @@ public class TextureCache
         builder.Extras = all;
         return twoSided ? ", two-sided" : "";
     }
+
+    // Vector parameters the dominant light's shader multiplies the specular color by, channel
+    // by channel. ME1's human faces (HMM/HMF_HED_PROCustom_MASTER_FACE_MAT): the specular is
+    // HED_Diff.a × HED_Spec_Add_Vector (and in the brows and beard a blend toward the diffuse),
+    // and the creator's Skin Tone rows set the vector from 0.31 (darkest) to 0.75 (palest).
+    private static readonly string[] SpecularTints = ["HED_Spec_Add_Vector"];
 
     // A parameter's default in a shader map's uniform expressions (the first expression naming
     // it), or null when none does.
