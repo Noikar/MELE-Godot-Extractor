@@ -1,25 +1,22 @@
 # The other sex's heads (plan: alien-face-sliders.md, chunks 3-4): applies Manifests/face_sexes.json
 # and renders developer sheets. The reference for the game's port (chunk 5). Two kinds:
 #
-#   - Her own base head (Female; the female turian, Nyreen's head):
-#       - Shape: the male sliders carried onto her through her variant in the faces file (each
-#         of her vertices a point on the canonical surface: her change = the weighted canonical
-#         changes), plus her own sliders ("sliders": a "curve" slider lengthens or shortens a
-#         part found by its centerline, e.g. the cheek spur).
-#       - Skin: a male head's skin drawn through the UV map (FaceSexes.cs): each of her texels
-#         shows the male texture at the UV the map gives for that head's layout. The game
-#         recolors the male skin shader that way; these sheets use the donor's baked albedo.
+#   - The male head fitted to her (Fitted, "fit": her fit file; the female turian, fitted to
+#     Nyreen's head): any male skin's own head mesh moved onto her fitted shape, the male sliders
+#     as on a male, Nyreen's mandible plate, her eyes, and her socket skin (FaceSexFile.cs).
 #   - Any male head (FromMale; "base": "male": the female krogan and salarian) as a skin: the
 #     species' average face plus the look's slider values (the shape space), plus her offset
 #     (male slider values, then warps on that shape: warp_change); her own sliders ("kind":
 #     "warp", e.g. the krogan's crown height); the frame's male body with her body warps.
 #
-# Needs the species' faces file, the heads (and a UV map or base head) exported into
+# Needs the species' faces file, the heads (and her fit file and base head) exported into
 # <project>/GameData/parts, numpy, Pillow, and Blender (face_sheets.py):
 #   python face_sexes.py <out folder> [--species turian] [--sex female]
 #       (no option)                the default and premades, front, three quarters, profile
-#       [--sliders]                every slider's extremes on her base head (or default head)
-#       [--donors <head id>,...]   her own base head only: one sheet in each donor's skin
+#       [--fit <file>]             fitted: another fit file in faces/ than the sex's own
+#       [--views <view>,...]       fitted: the views (front,three_quarter,profile)
+#       [--donors <head id>,...]   fitted: the default look in each donor's skin
+#       [--sliders]                from a male head only: every slider's extremes
 #       [--heads <head id>,...]    from a male head only: each head as the NPC and as her
 #       [--body]                   from a male head only: his body and hers, side by side
 import argparse
@@ -119,52 +116,6 @@ def skin_albedo(path: str) -> np.ndarray:
     raise ValueError(f"{path}: no skin material")
 
 
-class UvMap:
-    """A UV map (FaceSexes.cs): per texel of her layout, UVs in each male layout."""
-
-    def __init__(self, path: str):
-        with open(path, "rb") as f:
-            data = f.read()
-        self._data, self._at = data, 4
-        if data[:4] != b"MEZU" or self._u32() != 1:
-            raise ValueError(f"{path}: not a version 1 UV map")
-        self.species, self.base = self._string(), self._string()
-        width, height, layouts, keys = (self._u32() for _ in range(4))
-        self.layout_of = {}
-        for _ in range(keys):
-            key = self._string()
-            self.layout_of[key] = struct.unpack_from("<H", data, self._at)[0]
-            self._at += 2
-        self.uvs = np.frombuffer(data, np.uint16, width * height * layouts * 2, self._at) \
-            .reshape(height, width, layouts, 2).astype(np.float32) / 65535.0
-        self._at += width * height * layouts * 4
-        self.covered = np.frombuffer(data, np.uint8, width * height, self._at).reshape(height, width) > 0
-
-    def _u32(self) -> int:
-        value = struct.unpack_from("<I", self._data, self._at)[0]
-        self._at += 4
-        return value
-
-    def _string(self) -> str:
-        n = struct.unpack_from("<H", self._data, self._at)[0]
-        self._at += 2 + n
-        return self._data[self._at - n:self._at].decode("utf-8")
-
-    def draw(self, albedo: np.ndarray, layout: int) -> np.ndarray:
-        """Her texture: the male albedo sampled (bilinear) through the map."""
-        h, w, _ = albedo.shape
-        x = self.uvs[:, :, layout, 0] * w - 0.5
-        y = self.uvs[:, :, layout, 1] * h - 0.5
-        x0, y0 = np.floor(x).astype(np.int64), np.floor(y).astype(np.int64)
-        fx, fy = (x - x0)[..., None], (y - y0)[..., None]
-
-        def at(yy: np.ndarray, xx: np.ndarray) -> np.ndarray:
-            return albedo[np.clip(yy, 0, h - 1), np.clip(xx, 0, w - 1)]
-
-        return (at(y0, x0) * (1 - fx) * (1 - fy) + at(y0, x0 + 1) * fx * (1 - fy)
-                + at(y0 + 1, x0) * (1 - fx) * fy + at(y0 + 1, x0 + 1) * fx * fy)
-
-
 # ---------------------------------------------------------------
 # SHAPE
 # ---------------------------------------------------------------
@@ -238,56 +189,6 @@ def warps_change(points: np.ndarray, warps: list[dict], rigid: list[np.ndarray] 
             change[group] = warp_change(moved[group].mean(axis=0, keepdims=True), warp)
         moved += change
     return moved - points
-
-
-class Female:
-    """A species' other-sex base head (the female turian's) with the male sliders and her own."""
-
-    def __init__(self, species: str, sex: str):
-        self.species, self.sex = species, sex
-        self.data = load_sexes()[species][sex]
-        self.faces = Faces(faces_path(PARTS, species))
-        self.region_names, self.masks = region_masks(self.faces, load_regions()["species"][species])
-        with open(os.path.join(MANIFESTS_DIR, "face_sliders.json"), encoding="utf-8") as f:
-            self.male_sliders = json.load(f)["species"][species]["sliders"]
-        base = self.data["base"]
-        self.positions, self.uvs, self.triangles = head_in_game_order(os.path.join(PARTS, part_out(base)))
-        self.uv_map = UvMap(os.path.join(PARTS, "faces", self.data["uv_map"]))
-        indices, weights = self.faces.variant_maps[self.uv_map.base]
-        self._map = (indices, weights)
-        self._shapes: dict[str, np.ndarray] = {}
-
-    def sliders(self) -> list[dict]:
-        return self.male_sliders + self.data.get("sliders", [])
-
-    def carried(self, slider: dict) -> np.ndarray:
-        """A male slider's change per unit, on her vertices."""
-        if slider["id"] not in self._shapes:
-            shape = slider_shape(self.faces, self.region_names, self.masks, slider)
-            indices, weights = self._map
-            self._shapes[slider["id"]] = (shape[indices] * weights[:, :, None]).sum(axis=1)
-        return self._shapes[slider["id"]]
-
-    def shape(self, values: dict[str, float]) -> np.ndarray:
-        result = self.positions.copy()
-        own = {s["id"]: s for s in self.data.get("sliders", [])}
-        for slider in self.male_sliders:
-            if values.get(slider["id"]):
-                result += self.carried(slider) * values[slider["id"]]
-        for slider_id, value in values.items():
-            if slider_id in own and value:
-                result += curve_change(self.positions, own[slider_id], value)
-        return result
-
-    def skin(self, donor: str, folder: str) -> str:
-        """Her texture in a male head's skin (his own colors), as a PNG in folder."""
-        head = os.path.join(PARTS, "heads", self.species, donor + ".glb")
-        game = donor.split("_")[1].upper()
-        layout = next(l for key, l in self.uv_map.layout_of.items() if key.startswith(game + ":"))
-        texture = self.uv_map.draw(skin_albedo(head), layout)
-        path = os.path.join(folder, f"{donor}.png")
-        Image.fromarray((np.clip(texture, 0, 1) * 255).astype(np.uint8)).save(path)
-        return path
 
 
 class FromMale:
@@ -645,7 +546,7 @@ def main() -> None:
     parser.add_argument("--body", action="store_true")
     parser.add_argument("--sliders", action="store_true")
     parser.add_argument("--view", default="three_quarter")
-    parser.add_argument("--fit", help="a fit file in faces/ (turian_female.bin): draw her on the male heads fitted to her")
+    parser.add_argument("--fit", help="a fit file in faces/ (default: the sex's own, its \"fit\")")
     parser.add_argument("--views", default="front,three_quarter,profile")
     parser.add_argument("--size", type=int, default=300)
     parser.add_argument("--focus", help="x,y,z,half size (glTF meters): frame this instead of the head")
@@ -653,37 +554,12 @@ def main() -> None:
     focus = np.array([float(x) for x in args.focus.split(",")], np.float32) if args.focus else FOCUS.get(args.species)
     work = tempfile.mkdtemp(prefix="female_")
     tag = f"{args.species}_{args.sex}"
-    if args.fit:
-        fitted_sheets(args, focus, work, tag)
-        return
-    if load_sexes()[args.species][args.sex]["base"] == "male":
+    data = load_sexes()[args.species][args.sex]
+    if data["base"] == "male":
         male_sheets(args, focus, work, tag)
         return
-    female = Female(args.species, args.sex)
-    if args.donors:
-        donors = args.donors.split(",")
-        textures = [female.skin(d, work) for d in donors]
-        render(female.triangles, [female.positions] * len(donors), [args.view], os.path.join(args.out, f"{tag}_donors.png"),
-               labels=[d.replace(args.species + "_", "") for d in donors], columns=6, size=260,
-               focus=[focus] * len(donors), uvs=female.uvs, textures=textures)
-    if args.sliders:
-        frames, labels = [], []
-        for slider in female.sliders():
-            for end in ("min", "max"):
-                frames.append(female.shape({slider["id"]: slider[end]}))
-                labels.append(f"{slider['label']} {end}")
-        render(female.triangles, frames, [args.view], os.path.join(args.out, f"{tag}_sliders.png"), labels=labels,
-               columns=8, size=220, focus=[focus] * len(frames))
-    if not args.donors and not args.sliders:
-        # The default and the premades, each in its skin donor's skin.
-        looks = [female.data["default"]] + female.data.get("premades", [])
-        frames = [female.shape(look.get("shape", {})) for look in looks]
-        textures = [female.skin(look["skin_from"], work) for look in looks]
-        for view in ("front", "three_quarter", "profile"):
-            render(female.triangles, frames, [view], os.path.join(args.out, f"{tag}_looks_{view}.png"),
-                   labels=[look["label"] for look in looks], columns=len(looks), size=300,
-                   focus=[focus] * len(frames), uvs=female.uvs, textures=textures)
-
+    args.fit = args.fit or data["fit"]
+    fitted_sheets(args, focus, work, tag)
 
 if __name__ == "__main__":
     main()

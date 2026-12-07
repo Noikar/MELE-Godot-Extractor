@@ -155,11 +155,8 @@ public static partial class FacesCommand
         Console.WriteLine($"{species}: {faces.Length} faces, canonical {canonical.Key} ({canonical.Positions.Length} vertices), "
             + $"{variants.Count - 1} other base head(s).");
 
-        // The other sex's base heads (FaceSexes.cs): each one more variant, aligned by its face
-        // bones and mapped onto the canonical surface.
+        // The other sex's base heads (FaceSexes.cs), for the male head fitted onto each.
         List<SexBase> sexes = ReadSexes(entry);
-        foreach (SexBase sex in sexes)
-            variants.Add(CorrespondSex(sex, canonical));
 
         // The bones some face moves, in the canonical skeleton's order.
         Dictionary<string, int> canonicalBone = BoneIndex(canonical);
@@ -251,8 +248,6 @@ public static partial class FacesCommand
             }
         });
         Console.WriteLine($"{species}: {moved.Length} face bones, {new FileInfo(outPath).Length / 1024} KB -> {outPath}");
-        foreach (SexBase sex in sexes.Where(x => x.UvMap != null))
-            WriteUvMap(species, sex, canonical, variants, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outPath))!, sex.UvMap));
         // The male head fitted onto each (FaceSexFit.cs, FaceSexFile.cs).
         foreach (SexBase sex in sexes.Where(x => x.Fit != null))
             WriteSexFile(species, sex, canonical, FitSex(sex, canonical), Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outPath))!, sex.Fit));

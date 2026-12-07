@@ -18,7 +18,8 @@
 #   - Stock looks (STOCK): the games' default instance values, which no harvested NPC wears, are
 #     always kept; one may be marked "start", the creator's first pick for its slot.
 #   - "skins": each head's look as Complexion sees it, so the creator can step only through heads
-#     that bake differently with the current picks (skin_looks below).
+#     that bake differently with the current picks (skin_looks below); "hidden" marks the looks
+#     Complexion leaves out (HIDDEN_SKINS).
 #
 # Values are linear, as ME stores them. Numbers and our own ids only: no EA asset is copied.
 #
@@ -38,6 +39,13 @@ PER_SLOT = 24
 # OKLab distance under which two swatches count as one (a just-visible difference is about 0.02).
 MERGE = 0.02
 VERSION = 1
+
+# Skins Complexion never offers (picked in QA), by any head wearing the look: every head
+# with the same look is hidden too (it bakes the same). Their face shapes stay as NPC presets.
+HIDDEN_SKINS = {
+    # Male turian step 20 of 39 (0.61.0.3): a white smear across the middle of the face.
+    "turian": ["turian_me3_citprs_ambis_cafe_csec_42f9"],
+}
 
 # Each species' slots: the parameters that move together, the first being the swatch's main color
 # (what the grid shows and sorts by). "kind" is "colors" for a set of colors and scalars, "marking"
@@ -452,6 +460,15 @@ def main() -> None:
               f"(from {len(sources)} material sets)")
     if missing:
         print(f"{missing} heads not exported yet were skipped")
+
+    # Mark the hidden looks on every head that wears them.
+    for species, hidden_heads in HIDDEN_SKINS.items():
+        heads = skins.get(species, {})
+        looks = {heads[head_id]["look"] for head_id in hidden_heads if head_id in heads}
+        for head_id, look in heads.items():
+            if look["look"] in looks:
+                look["hidden"] = True
+                print(f"{species}: skin of {head_id} hidden")
 
     with open("swatches.json", "w", encoding="utf-8", newline="\n") as out:
         out.write('{\n "version": %d,\n "species": {\n' % VERSION)

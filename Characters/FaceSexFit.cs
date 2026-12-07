@@ -16,7 +16,7 @@ namespace LexExport;
 //     that share a vertex are neighbors), plus a little smoothness of the affine parts.
 //   - Start: the deformation that carries his face bones onto hers (bones he shares with her
 //     that skin his head, as soft guides, FitGuideWeight), solved with stiffness alone. Moving
-//     each bone's vertices with it (AlignByBones' rule in reverse) flipped 271 triangles (brows,
+//     each bone's vertices with it (the old alignment's rule in reverse) flipped 271 triangles (brows,
 //     lids, lips) that the stiffness then kept. The guides stay on, fading with the stiffness.
 //   - Data, both ways: his skin vertices toward her nearest surface point, and her skin vertices
 //     pulling the nearest point of his (FitReverse), only where the normals agree and within the
@@ -137,7 +137,7 @@ public static partial class FacesCommand
         bool[] herInside = InsideTriangles(her, sex.InsideFemale, "her");
         float[] hisNeck = NeckWeights(his);
         float[] herNeck = NeckWeights(her);
-        SpurFrame spur = SpurFrame.Build(sex, canonical, hisSkin);
+        SpurFrame spur = SpurFrame.Build(sex);
         byte[] flags = new byte[n];
         for (int t = 0; t < hisSkin.Length / 3; t++)
         {
@@ -450,9 +450,12 @@ public static partial class FacesCommand
         // (FaceSexPlate.cs).
         HerPlate plate = PlateOf(her);
         bool[] pressed = PressUnderPlate(symmetric, his, her, plate);
+        // And his skull pressed under his crest prongs, which the fit pulled into it
+        // (FaceSexCrest.cs).
+        bool[] underCrest = PressUnderCrest(symmetric, his);
         for (int v = 0; v < n; v++)
         {
-            if (pressed[v])
+            if (pressed[v] || underCrest[v])
                 beforeAlmond[v] = symmetric[v];
         }
         Dictionary<int, Vector3> boneLocal = FitBones(his, her, skinning, g, parameters, eyeMoves);

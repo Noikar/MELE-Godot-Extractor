@@ -1,31 +1,32 @@
 {
  "version": 2,
- "note": "The other sex's heads (alien-face-sliders.md, chunks 3-4; the shape space since version 2, face-shape-space.md): either a base head of her own (\"base\": a parts.json \"base\" id) that the male sliders move through its variant in the faces file and the male skin dresses through its UV map (FaceSexes.cs), plus her own sliders; or any male head (\"base\": \"male\") as a skin, the species' average face plus the male sliders as on a male, plus her \"offset\" (male slider values added, then warps on that shape in the head's own space, so they always win), then her own sliders (\"kind\": \"warp\": a warp per unit), male sliders in \"hidden_sliders\" left out, and the frame's male body with \"body_warps\". A warp moves points toward pivot + scale * (point - pivot) + move, or with a \"dome\" ellipsoid those outside it onto it toward its center, by the strength of its soft volume (the regions' ellipsoids; a mirrored copy mirrors pivot and move), each warp after the last; on a head, the eyeballs move whole by the change at their centers, and the game applies the same warps to the face bones' rest positions. Looks are a male donor head's skin (\"skin_from\") plus absolute slider values (\"shape\"; a slider left out is 0: her base head, or the species' average face). Our numbers only: points in the base head's space (glTF: meters, +X forward, +Y up, +Z the head's right), slider values, swatch picks, and head ids. Read by Scripts/face_sexes.py and the game.",
+ "note": "The other sex's heads (alien-face-sliders.md, chunks 3-4; the shape space since version 2, face-shape-space.md): either the male head fitted to her (\"fit\": her fit file beside the faces file, FaceSexFile.cs; \"base\": her own head's parts id, which lends only its textures), any male skin's own head moved onto her shape plus the male sliders as on a male, plus her own sliders (\"kind\": \"unit\" or \"curve\"); or any male head (\"base\": \"male\") as a skin, the species' average face plus the male sliders as on a male, plus her \"offset\" (male slider values added, then warps on that shape in the head's own space, so they always win), then her own sliders (\"kind\": \"warp\": a warp per unit), male sliders in \"hidden_sliders\" left out, a male slider's range narrowed for her by \"limits\" ({ id: { min, max } }), and the frame's male body with \"body_warps\". A warp moves points toward pivot + scale * (point - pivot) + move, or with a \"dome\" ellipsoid those outside it onto it toward its center, by the strength of its soft volume (the regions' ellipsoids; a mirrored copy mirrors pivot and move), each warp after the last; on a head, the eyeballs move whole by the change at their centers, and the game applies the same warps to the face bones' rest positions. Looks are a male donor head's skin (\"skin_from\") plus absolute slider values (\"shape\"; a slider left out is 0: her base head, or the species' average face). Our numbers only: points in the base head's space (glTF: meters, +X forward, +Y up, +Z the head's right), slider values, swatch picks, and head ids. Read by Scripts/face_sexes.py and the game.",
  "species": {
   "turian": {
    "female": {
     "base": "base_turian_female",
     "frame": "tuf",
     "body": "body_tuf_nyreen",
-    "uv_map": "turian_female_uv.bin",
     "fit": "turian_female.bin",
+    "hidden_sliders": ["crest_1", "crest_2"],
+    "limits": { "eyes_2": { "min": -2.15 } },
     "sliders": [
-     { "id": "eye_shape", "region": "eyes", "label": "Eye shape", "min": 0.0, "max": 1.0, "default": 1.0, "kind": "unit" },
+     { "id": "eye_shape", "region": "eyes", "label": "Eye shape", "min": 0.43, "max": 1.0, "default": 0.72, "kind": "unit" },
      { "id": "spur_length", "region": "cheeks", "label": "Cheek spur length", "min": -0.4, "max": 0.4, "kind": "curve",
        "curve": [[-0.0128, 1.7256, 0.0716], [-0.0205, 1.7461, 0.0756], [-0.0454, 1.7431, 0.0855], [-0.0609, 1.7509, 0.0953], [-0.0769, 1.7609, 0.0996], [-0.0911, 1.7789, 0.1018]],
        "radius": 0.015, "falloff": 0.007, "mirror": true }
     ],
     "default": { "label": "Default", "skin_from": "turian_me1_sta70_amb_diplomat03_7bb9",
-     "shape": {"brow_1": -0.51, "cheeks_2": 0.09, "cheeks_3": 0.4, "nose_1": 0.58, "mandibles_2": -0.6, "mouth_1": -0.29, "spur_length": -0.15} },
+     "shape": {"eye_shape": 0.72, "brow_1": -0.51, "cheeks_2": 0.09, "cheeks_3": 0.4, "nose_1": 0.58, "mandibles_2": -0.6, "mouth_1": -0.29, "spur_length": -0.15} },
     "premades": [
-     { "label": "Compact crest", "skin_from": "turian_me1_sta60_amb_choras_cust03_2d00",
-       "shape": {"eyes_1": 0.11, "cheeks_2": 0.11, "cheeks_3": -0.07, "nose_3": -0.06, "nose_4": -1.02, "mandibles_1": -0.8, "crest_1": -1.5, "crest_2": 1.0, "spur_length": -0.4} },
+     { "label": "Compact", "skin_from": "turian_me1_sta60_amb_choras_cust03_2d00",
+       "shape": {"eye_shape": 0.55, "eyes_1": 0.11, "cheeks_2": 0.11, "cheeks_3": -0.07, "nose_3": -0.06, "nose_4": -1.02, "mandibles_1": -0.8, "spur_length": -0.4} },
      { "label": "Long face", "skin_from": "turian_me3_krona_turiansoldier_f_9f7c",
-       "shape": {"eyes_2": 0.08, "cheeks_3": -1.64, "nose_1": 1.98, "mouth_1": 0.17, "mouth_2": -0.8, "crest_1": 1.0, "spur_length": 0.4} },
+       "shape": {"eye_shape": 0.9, "eyes_2": 0.08, "cheeks_3": -1.64, "nose_1": 1.98, "mouth_1": 0.17, "mouth_2": -0.8, "spur_length": 0.4} },
      { "label": "Narrow", "skin_from": "turian_me3_turian_soldier_face2_a8e6",
-       "shape": {"brow_2": 1.01, "eyes_1": -0.22, "cheeks_2": -0.2, "cheeks_3": 0.12, "nose_2": -1.13, "nose_3": 0.12, "nose_4": -1.46, "mandibles_2": -1.5, "spur_length": 0.25} },
+       "shape": {"eye_shape": 1.0, "brow_2": 1.01, "eyes_1": -0.22, "cheeks_2": -0.2, "cheeks_3": 0.12, "nose_2": -1.13, "nose_3": 0.12, "nose_4": -1.46, "mandibles_2": -1.5, "spur_length": 0.25} },
      { "label": "Sharp brow", "skin_from": "turian_me1_sta30_amb_csec03_cd49",
-       "shape": {"brow_1": 1.08, "brow_3": -0.06, "eyes_1": -0.82, "cheeks_2": 0.16, "nose_3": 0.05, "mandibles_3": 1.0, "mouth_3": 0.94, "crest_2": -1.2} }
+       "shape": {"eye_shape": 0.85, "brow_1": 1.08, "brow_3": -0.06, "eyes_1": -0.82, "cheeks_2": 0.16, "nose_3": 0.05, "mandibles_3": 1.0, "mouth_3": 0.94} }
     ]
    }
   },

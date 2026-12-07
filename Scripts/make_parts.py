@@ -29,8 +29,9 @@
 import json
 import os
 
-# The faces files' version (FacesCommand.FileVersion).
-FACES_FORMAT = 2
+# Bumped when the faces command's output changes (FacesCommand.FileVersion is the file layout's
+# version; 3: her variant and UV map gone, her fit file only, 2026-12-06), so it extracts again.
+FACES_FORMAT = 3
 # Bumped when the human creator's export changes (2: hair keeps its opacity), so it extracts again.
 CREATOR_FORMAT = 2
 
@@ -60,29 +61,22 @@ FRAMES = {
             "mat": "BIOG_TUF_ARM_NYR.NYRa.TUF_ARM_NYRa_MAT_1a", "clips_from": "turian_presidium_a", "armor": "nyreen",
             "clip_swaps": {"Holster": "BIOG_HMF_CB_A.HMF_CB_PistolHolster_CB_Holster=Holster@" + NYREEN}},
 }
-# The other sex's base heads, by species: each a plain head mesh (no BioMorphFace) that the
-# male sliders move and the male skin dresses through the faces file (FaceSexes.cs); "uv_map"
-# is that file's name beside the faces file.
+# The other sex's base heads, by species: each a plain head mesh (no BioMorphFace) that the male
+# head is fitted onto (FaceSexes.cs, FaceSexFit.cs).
 SEX_BASES = {
     "turian": [{"sex": "female", "frame": "tuf", "package": NYREEN,
-                "mesh": "BIOG_TUF_HED_PROMorph_R.NYR_HED.TUF_HED_NYR_MDL", "uv_map": "turian_female_uv.bin",
+                "mesh": "BIOG_TUF_HED_PROMorph_R.NYR_HED.TUF_HED_NYR_MDL",
                 # The male head fitted to her shape (FaceSexFile.cs), beside the faces file.
                 "fit": "turian_female.bin",
                 # A UV point inside each mouth-interior island (FaceSexes.cs): his in ME1's base
                 # head's layout (gums, the green inner plate, the blue tongue), hers in her own
-                # (inner mouth, tongue, teeth). Her outer skin never maps onto his: once aligned,
-                # her lips and chin lie nearest his gums and took their pink and green.
+                # (inner mouth, tongue, teeth). Neither takes part in the fit.
                 "inside": {"male": [[0.1142, 0.9606], [0.9759, 0.1297], [0.9382, 0.3286]],
                            "female": [[0.0763, 0.5233], [0.2678, 0.2054], [0.9855, 0.2574]]},
-                # His eyelid island, taken only by her skin this close to her eyeball (cm): his
-                # lid is black where it tucks against the eyeball, which her open socket shows
-                # (Nyreen's and Vetra's lids are skin with a thin dark line at the eye).
-                "lid": {"male": [[0.0638, 0.0195]], "reach": 0.3},
                 # Her cheek spur (her long cheek plate and the strip under it, past the spur's root)
-                # takes his curved crest horn: no male plate reaches that far, and nearest it drew his
-                # neck's soft skin (chosen 2026-12-05). Its centerline and reach come from
-                # face_sexes.json's slider of that id (spur_curve).
-                "spur": {"male": [[0.57, 0.27]], "female": [[0.664, 0.342], [0.86, 0.55]], "slider": "spur_length"},
+                # takes no part in the fit (FaceSexes.cs SpurFrame). Its centerline and reach come
+                # from face_sexes.json's slider of that id (spur_curve).
+                "spur": {"female": [[0.664, 0.342], [0.86, 0.55]], "slider": "spur_length"},
                 # Her painted lid line's width (mm), +Y eye then -Y, per 4 degrees from up around his
                 # fitted eye's axis (toward the outer corner first), for her socket skin on his lids
                 # and floor (FaceSexSocket.cs, SocketFloor). Measured on her baked head texture by
@@ -109,7 +103,7 @@ def spur_curve(species: str, sex: str, spur: dict) -> dict:
     with open(os.path.join(MANIFESTS_DIR, "face_sexes.json"), encoding="utf-8") as f:
         entry = json.load(f)["species"][species][sex]
     slider = next(s for s in entry["sliders"] if s["id"] == spur["slider"])
-    return {"male": spur["male"], "female": spur["female"], "curve": slider["curve"],
+    return {"female": spur["female"], "curve": slider["curve"],
             "reach": round(slider["radius"] + slider["falloff"], 4)}
 
 
@@ -214,7 +208,7 @@ def main() -> None:
             entry["sexes"] = []
             for s in SEX_BASES[species]:
                 sex = {"sex": s["sex"], "head": f"base_{species}_{s['sex']}", "package": s["package"],
-                       "mesh": s["mesh"], "uv_map": s["uv_map"], "inside": s["inside"], "lid": s["lid"]}
+                       "mesh": s["mesh"], "inside": s["inside"]}
                 if "fit" in s:
                     sex["fit"] = s["fit"]
                 if "spur" in s:
