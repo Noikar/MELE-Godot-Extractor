@@ -17,6 +17,9 @@
 #     sorted by hue band, then lightness.
 #   - Stock looks (STOCK): the games' default instance values, which no harvested NPC wears, are
 #     always kept; one may be marked "start", the creator's first pick for its slot.
+#   - "suits": the quarian suits' colors (quarian creator, chunk 2): each suit's unnamed wearers'
+#     whole sets (its 4 tint regions and the visor), the creator's starts and Randomize, and the
+#     pooled palettes its color picker offers as quick chips (suit_colors below).
 #   - "skins": each head's look as Complexion sees it, so the creator can step only through heads
 #     that bake differently with the current picks (skin_looks below); "hidden" marks the looks
 #     Complexion leaves out (HIDDEN_SKINS).
@@ -397,6 +400,103 @@ def skin_looks(gltf: dict, slots: dict) -> dict:
 
 
 # ---------------------------------------------------------------
+# QUARIAN SUITS
+# ---------------------------------------------------------------
+
+## The suit colors a creator set holds (Species.SUIT_TINTS): the 4 regions, then the visor.
+SUIT_REGIONS = ["TNT_Colour_01", "TNT_Colour_02", "TNT_Colour_03", "TNT_Colour_04"]
+VISOR_COLOR = "VSR_Colour_01"
+## Named wearers' tags (Tali's crew, admirals, Veetor, Kenn, Tali's test pawn), left out like the
+## heads' proper names; Tali's own meshes (*_TLI_*) are never the generic suits anyway.
+SUIT_NAMED_TAGS = ("hench_", "global_admiral", "global_xen", "global_han", "global_koris",
+                   "profre_veetor", "omghub_kenn", "temp_tali")
+## The generic suit meshes by sex: female LGTa, male MEDa.
+SUIT_MESHES = {"female": "QRN_FAC_ARM_LGTa_MDL", "male": "QRN_FAC_ARM_MEDa_MDL"}
+## The picker's quick chips: at most this many suit colors and visor colors.
+SUIT_CHIPS = 20
+VISOR_CHIPS = 8
+
+
+def suit_wearer_colors(harvest: dict, values: dict) -> list[dict]:
+    """Each unnamed generic-suit wearer's own colors: { sex, game, colors: name -> [r, g, b] }."""
+    out = []
+    for wearer in harvest.get("suits", []):
+        tag = str(wearer.get("tag", "")).lower()
+        if tag.startswith(SUIT_NAMED_TAGS):
+            continue
+        sex = next((s for s, mesh in SUIT_MESHES.items() if wearer["body"].endswith("." + mesh)), None)
+        if sex is None:
+            continue
+        colors = {}
+        for material in (values.get(wearer["id"], {}).get("materials") or []):
+            for name, value in ((material or {}).get("vectors") or {}).items():
+                if name in SUIT_REGIONS or name == VISOR_COLOR:
+                    colors[name] = rounded(value[:3])
+        if colors:
+            out.append({"sex": sex, "game": wearer["package"][:3], "colors": colors})
+    return out
+
+
+def suit_own_colors(gltf: dict) -> dict:
+    """An exported suit's own colors (its NPC's): the regions from its tints, the visor's from me_visor."""
+    colors = {}
+    for material in head_materials(gltf):
+        for name in SUIT_REGIONS:
+            if name in material["tints"]:
+                colors[name] = rounded(material["tints"][name][:3])
+    for material in gltf.get("materials", []):
+        visor = material.get("extras", {}).get("me_visor")
+        if visor and "colour_01" in visor:
+            colors[VISOR_COLOR] = rounded(visor["colour_01"][:3])
+    return colors
+
+
+def palette(colors: list[list[float]], limit: int) -> list[list[float]]:
+    """Colors merged under MERGE in OKLab, the most worn first, then farthest-point sampled to
+    `limit`, sorted as the swatch grids are."""
+    global PER_SLOT
+    kept_limit, PER_SLOT = PER_SLOT, limit
+    try:
+        kept = curate([{"color": c} for c in colors], lambda c: list(oklab(c["color"])))
+    finally:
+        PER_SLOT = kept_limit
+    return sorted((k["color"] for k in kept), key=sort_key)
+
+
+def suit_colors(parts: list[dict], harvest: dict, values: dict) -> dict:
+    """The creator's suit colors: per suit part its wearers' whole sets ("sets": the suit's own
+    NPC's first, then each distinct unnamed wearer's of that sex, and for a female suit of that
+    pattern's game; a color a wearer doesn't set is the suit's own), and the pooled "palette" (every
+    region color) and "visors" the picker offers."""
+    wearers = suit_wearer_colors(harvest, values)
+    sets = {}
+    for part in parts:
+        if part.get("part") != "suit":
+            continue
+        path = os.path.join(PARTS_DIR, part["out"])
+        if not os.path.exists(path):
+            print(f"{part['id']} not exported yet: skipped")
+            continue
+        own = suit_own_colors(glb_json(path))
+        game = {"me2": "ME2", "me3": "ME3"}.get(part.get("pattern", ""))
+        found = [own]
+        for wearer in wearers:
+            if wearer["sex"] != part["sex"] or (game and wearer["game"] != game):
+                continue
+            colors = dict(own)
+            colors.update(wearer["colors"])
+            if colors not in found:
+                found.append(colors)
+        sets[part["id"]] = [{name: c[name] for name in SUIT_REGIONS + [VISOR_COLOR] if name in c} for c in found]
+    region_colors = [c[name] for found in sets.values() for c in found for name in SUIT_REGIONS if name in c]
+    region_colors += [w["colors"][name] for w in wearers for name in SUIT_REGIONS if name in w["colors"]]
+    visor_colors = [c[VISOR_COLOR] for found in sets.values() for c in found if VISOR_COLOR in c]
+    visor_colors += [w["colors"][VISOR_COLOR] for w in wearers if VISOR_COLOR in w["colors"]]
+    print("suits:", ", ".join(f"{suit} {len(found)} sets" for suit, found in sets.items()))
+    return {"sets": sets, "palette": palette(region_colors, SUIT_CHIPS), "visors": palette(visor_colors, VISOR_CHIPS)}
+
+
+# ---------------------------------------------------------------
 # MAIN
 # ---------------------------------------------------------------
 
@@ -406,7 +506,8 @@ def main() -> None:
     harvest = json.load(open("heads.json", encoding="utf-8"))
     harvested = {h["id"]: h for h in harvest["heads"]}
     proper_names = set(harvest["proper_names"])
-    values = json.load(open("heads.values.json", encoding="utf-8"))["heads"]
+    all_values = json.load(open("heads.values.json", encoding="utf-8"))
+    values = all_values["heads"]
 
     sources_by_species: dict[str, list[dict]] = {}
     # Species -> head id -> skin_looks.
@@ -470,6 +571,9 @@ def main() -> None:
                 look["hidden"] = True
                 print(f"{species}: skin of {head_id} hidden")
 
+    suits = suit_colors(parts, harvest, all_values.get("suits", {}))
+    print(f"suit palette {len(suits['palette'])}, visor palette {len(suits['visors'])}")
+
     with open("swatches.json", "w", encoding="utf-8", newline="\n") as out:
         out.write('{\n "version": %d,\n "species": {\n' % VERSION)
         blocks = []
@@ -486,7 +590,14 @@ def main() -> None:
             rows = ",\n".join('   "%s": %s' % (head_id, json.dumps(look)) for head_id, look in heads.items())
             skin_blocks.append('  "%s": {\n%s\n  }' % (species, rows))
         out.write(",\n".join(skin_blocks))
-        out.write("\n }\n}\n")
+        # The quarian suits' sets (one line a set) and palettes.
+        out.write('\n },\n "suits": {\n  "sets": {\n')
+        set_blocks = []
+        for suit, found in suits["sets"].items():
+            rows = ",\n".join("    " + json.dumps(colors) for colors in found)
+            set_blocks.append('   "%s": [\n%s\n   ]' % (suit, rows))
+        out.write(",\n".join(set_blocks))
+        out.write('\n  },\n  "palette": %s,\n  "visors": %s\n }\n}\n' % (json.dumps(suits["palette"]), json.dumps(suits["visors"])))
 
 
 if __name__ == "__main__":
