@@ -247,6 +247,8 @@ public class TextureCache
         bool alphaMask = false;
         string recipe = null, shaderNote = "";
         MemoryImage? shaderNormal = null;
+        // A quarian visor drawn live by the game (VisorExtras): unlit, so no surface maps.
+        bool liveVisor = false;
         if (BakeShaders && material != null)
         {
             ShaderBaker.Result shaded = ShaderBaker.Bake(_pcc, material, textures, colors, scalars, MaxTextureSize > 0 ? MaxTextureSize : 2048, out string failure,
@@ -257,7 +259,13 @@ public class TextureCache
                 alphaMask = shaded.Cutout;
                 shaderNormal = shaded.Normal;
                 if (shaded.Emissive.HasValue)
+                {
                     builder.WithChannelImage(KnownChannel.Emissive, shaded.Emissive.Value).WithEmissive(Vector3.One);
+                    // A glow brighter than white (ShaderBaker): KHR_materials_emissive_strength,
+                    // which Godot reads as the emission's energy multiplier.
+                    if (shaded.EmissiveStrength > 1f)
+                        builder.WithChannelParam(KnownChannel.Emissive, KnownProperty.EmissiveStrength, shaded.EmissiveStrength);
+                }
                 // KHR_materials_specular's color texture, with the power in its alpha (our own
                 // convention; see ShaderBaker) and the scale as its color factor.
                 if (shaded.Specular.HasValue)
@@ -272,6 +280,11 @@ public class TextureCache
                         [ShaderTranslator.Policy.Unlit], shaded);
                 if (shaded.DepthPassClip > 0f)
                     shaderNote += DepthPassTranslucency(builder, shaded);
+                if (TranslateTints && IsVisorMaster(shaded.BaseMaterial))
+                {
+                    shaderNote += VisorExtras(builder);
+                    liveVisor = true;
+                }
             }
             else
                 shaderNote = $", shader not baked ({failure})";
@@ -355,6 +368,8 @@ public class TextureCache
             if (CarriedTextures != null && baseMaterial != null)
                 shading += AddTranslatedShader(builder, baseMaterial, material, textures, colors, scalars, alphas, UnlitPolicies);
         }
+        else if (liveVisor)
+            shading = shaderNote;
         else if (BakeShaders && material != null)
         {
             // The shader's own normal, else the material's normal map by name; roughness
@@ -1039,6 +1054,56 @@ public class TextureCache
         all["me_translucency"] = new JsonObject { ["clip"] = shaded.DepthPassClip };
         builder.Extras = all;
         return twoSided ? ", two-sided" : "";
+    }
+
+    // The quarian visor's master (LE2's and LE3's QRN_VSR_MASTER_MAT: MLM_Unlit, BLEND_Translucent).
+    private static bool IsVisorMaster(ExportEntry baseMaterial) =>
+        baseMaterial?.ObjectName.Instanced.Equals("QRN_VSR_MASTER_MAT", StringComparison.OrdinalIgnoreCase) == true;
+
+    // A quarian visor, which the game draws live with ME's own formula (QuarianVisor.gdshader)
+    // instead of the flat bake, whose reflection and rim were frozen head-on: its compiled shader is
+    //   N = the normal map, f = saturate(N·V), R = V reflected about N (in world space)
+    //   color = (cube(R) × VSR_CubeMap_Intensity + VSR_Colour_01) × max(f³, VSR_Colour_02.r)
+    //           + (1 − f)¹² × Fresnel_Control_Scalar,  alpha = VSR_Opacity
+    // Reads the values and carried textures from the translation's extras (AddTranslatedShader
+    // with the bake), and writes "me_visor": { colour_01 (linear RGB), floor, opacity,
+    // cube_intensity, fresnel, normal (carried key or null), cube (carried key) }. The glTF
+    // material becomes a blend at the visor's opacity, the fallback where nothing reads the extras.
+    private static string VisorExtras(MaterialBuilder builder)
+    {
+        JsonObject all = builder.Extras as JsonObject;
+        if (all?["me_material"] is not JsonObject material || material["tints"] is not JsonObject tints
+            || material["parameters"] is not JsonObject parameters)
+            return ", visor: no translation to read";
+        double Scalar(string name, double fallback) =>
+            tints[name]?["value"] is JsonNode v && v.GetValueKind() == System.Text.Json.JsonValueKind.Number ? v.GetValue<double>() : fallback;
+        double[] Vector(string name) =>
+            tints[name]?["value"] is JsonArray a ? a.Select(n => n.GetValue<double>()).ToArray() : null;
+
+        // The normal map's slot by its parameter's name; the one cubemap the shader samples.
+        string normalSlot = (material["texture_parameters"] as JsonObject)?
+            .FirstOrDefault(kv => kv.Value?.GetValue<string>() == "HMM_VSR_Norm").Key;
+        string normal = normalSlot != null ? parameters[normalSlot]?.GetValue<string>() : null;
+        string cube = parameters.FirstOrDefault(kv => kv.Key.StartsWith("cube_", StringComparison.Ordinal)).Value?.GetValue<string>();
+        double[] colour = Vector("VSR_Colour_01") ?? [0.0677, 0.0738, 0.1275, 1];
+        double[] floorColour = Vector("VSR_Colour_02") ?? [0.27, 0.27, 0.27, 1];
+        // The master's own defaults where the instance and its translation give none.
+        double opacity = Scalar("VSR_Opacity", 0.9);
+        JsonObject visor = new JsonObject
+        {
+            ["colour_01"] = new JsonArray(colour[0], colour[1], colour[2]),
+            ["floor"] = floorColour[0],
+            ["opacity"] = opacity,
+            ["cube_intensity"] = Scalar("VSR_CubeMap_Intensity", 0.55),
+            ["fresnel"] = Scalar("Fresnel_Control_Scalar", 0.75),
+            ["normal"] = normal,
+            ["cube"] = cube,
+        };
+        all["me_visor"] = visor;
+        builder.Extras = all;
+        builder.WithUnlitShader().WithAlpha(AlphaMode.BLEND)
+            .WithBaseColor(new Vector4((float)colour[0], (float)colour[1], (float)colour[2], (float)opacity));
+        return $", visor (opacity {opacity:0.##}, {(normal != null ? "normal map" : "no normal map")}, {(cube != null ? "cubemap" : "no cubemap")})";
     }
 
     // Vector parameters the dominant light's shader multiplies the specular color by, channel

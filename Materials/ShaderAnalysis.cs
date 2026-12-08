@@ -265,6 +265,17 @@ public static class ShaderAnalysis
                 return x == null || lo == null || hi == null ? null
                     : x.Select((value, i) => Math.Clamp(value, At(lo, i), Math.Max(At(lo, i), At(hi, i)))).ToArray();
             }
+            // Max and Min (binary ops; the quarian suits' glow pulse is max(sine, floor)).
+            case MaterialUniformExpressionMax or MaterialUniformExpressionMin:
+            {
+                MaterialUniformExpressionBinaryOp pair = (MaterialUniformExpressionBinaryOp)expression;
+                double[] a = Of(pair.A, ref varies), b = Of(pair.B, ref varies);
+                if (a == null || b == null)
+                    return null;
+                bool max = expression is MaterialUniformExpressionMax;
+                return Enumerable.Range(0, Math.Max(a.Length, b.Length))
+                    .Select(i => max ? Math.Max(At(a, i), At(b, i)) : Math.Min(At(a, i), At(b, i))).ToArray();
+            }
             case MaterialUniformExpressionSine sine:
             {
                 double[] x = Of(sine.X, ref varies);
@@ -329,6 +340,15 @@ public static class ShaderAnalysis
                 string[] x = Of(clamp.Input), lo = Of(clamp.Min), hi = Of(clamp.Max);
                 return x == null || lo == null || hi == null ? null
                     : x.Select((value, i) => $"clamp({value}, {Get(lo, i)}, max({Get(lo, i)}, {Get(hi, i)}))").ToArray();
+            }
+            case MaterialUniformExpressionMax or MaterialUniformExpressionMin:
+            {
+                MaterialUniformExpressionBinaryOp pair = (MaterialUniformExpressionBinaryOp)expression;
+                string[] a = Of(pair.A), b = Of(pair.B);
+                if (a == null || b == null)
+                    return null;
+                string fn = expression is MaterialUniformExpressionMax ? "max" : "min";
+                return Enumerable.Range(0, Math.Max(a.Length, b.Length)).Select(i => $"{fn}({Get(a, i)}, {Get(b, i)})").ToArray();
             }
             case MaterialUniformExpressionSine sine:
                 return Of(sine.X)?.Select(value => $"{(sine.bIsCosine ? "cos" : "sin")}({value})").ToArray();

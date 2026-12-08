@@ -53,7 +53,8 @@ public partial class LevelBuilder
     // 5: hair keeps its opacity (TextureCache.DepthPassTranslucency).
     // 6: eyelash masks read linearized (sRGB), as ME1 draws them.
     // 7: the specular leaves out what the shader draws with the light off (the faces' rim glow).
-    private const int LookVersion = 7;
+    // 8: glows brighter than white keep their brightness (ShaderBaker, KHR_materials_emissive_strength).
+    private const int LookVersion = 8;
 
     private readonly List<string> _pawnPatterns = new();
     private NodeBuilder _pawnsNode;

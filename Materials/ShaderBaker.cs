@@ -39,7 +39,7 @@ public static partial class ShaderBaker
     public record Result(MemoryImage Albedo, MemoryImage? Normal, MemoryImage? Emissive, MemoryImage? Specular,
         float SpecularScale, bool Cutout, string Note, MaterialShaderMap Map = null, string Asm = null,
         IReadOnlyDictionary<int, ExportEntry> Slots = null, int Width = 0, int Height = 0, ExportEntry BaseMaterial = null,
-        float DepthPassClip = 0f);
+        float DepthPassClip = 0f, float EmissiveStrength = 1f);
 
     // A lit translucent material with UE3's lit translucency depth pass (ME's hair, in all three
     // games): its opacity (o0.a) rides in the albedo's alpha, and the depth pass writes depth
@@ -246,6 +246,12 @@ public static partial class ShaderBaker
         Rgba32[] normal = new Rgba32[width * height];
         Rgba32[] emissive = new Rgba32[width * height];
         bool cutout = false, hasNormal = program.Writes(2), hasEmissive = false;
+        // The brightest glow channel per row (rows bake on one thread each), and each row's texels
+        // brighter than 1 (linear), which the 8-bit emissive map can't hold: ME's lights glow
+        // brighter than white (a quarian's eyes about 8, a geth's lights 4), so a glow over 1 is
+        // stored divided by its peak, with the peak as glTF's emissive strength.
+        float[] glowPeaks = new float[height];
+        List<(int Index, Vector3 Glow)>[] brightTexels = new List<(int Index, Vector3 Glow)>[height];
         float depthPassClip = DepthPassClipOf(baseMaterial);
         CompiledShader compiled = new CompiledShader(program, constants, slots);
         CompiledShader lightCompiled = lightProgram != null ? new CompiledShader(lightProgram, lightConstants, slots, lit: true) : null;
@@ -261,6 +267,10 @@ public static partial class ShaderBaker
             Vector3 glow = Vector3.Max(emit.AsVector3(), Vector3.Zero);
             if (glow.X + glow.Y + glow.Z > 0.01f)
                 hasEmissive = true;
+            float brightest = MathF.Max(glow.X, MathF.Max(glow.Y, glow.Z));
+            glowPeaks[y] = MathF.Max(glowPeaks[y], brightest);
+            if (brightest > 1f)
+                (brightTexels[y] ??= new List<(int Index, Vector3 Glow)>()).Add((i, glow));
             emissive[i] = new Rgba32(MaterialBaker.Srgb(glow.X), MaterialBaker.Srgb(glow.Y), MaterialBaker.Srgb(glow.Z), 1f);
             if (hasNormal)
             {
@@ -480,8 +490,28 @@ public static partial class ShaderBaker
             }
         }
 
+        // A glow brighter than 1: the whole map divided by its peak (texels at or under 1 read back
+        // from their 8-bit value, the brighter ones from their exact one), the peak its strength.
+        float emissiveStrength = 1f;
+        if (hasEmissive && glowPeaks.Max() > 1.001f)
+        {
+            emissiveStrength = glowPeaks.Max();
+            float scale = 1f / emissiveStrength;
+            for (int i = 0; i < emissive.Length; i++)
+            {
+                Rgba32 c = emissive[i];
+                emissive[i] = new Rgba32(MaterialBaker.Srgb(MaterialBaker.Linear(c.R / 255f) * scale),
+                    MaterialBaker.Srgb(MaterialBaker.Linear(c.G / 255f) * scale), MaterialBaker.Srgb(MaterialBaker.Linear(c.B / 255f) * scale), 1f);
+            }
+            foreach (List<(int Index, Vector3 Glow)> row in brightTexels)
+            {
+                foreach ((int index, Vector3 glow) in row ?? [])
+                    emissive[index] = new Rgba32(MaterialBaker.Srgb(glow.X * scale), MaterialBaker.Srgb(glow.Y * scale), MaterialBaker.Srgb(glow.Z * scale), 1f);
+            }
+        }
         string note = $"{width}x{height} from {baseMaterial.ObjectName.Instanced}"
             + (compiled.Wide != null || compiled.Runs != null ? $" ({compiled.RunsShared}/{compiled.Length} shared)" : "") + (cutout ? ", cutout" : "") + (hasEmissive ? ", emissive" : "")
+            + (emissiveStrength > 1f ? $" (strength {emissiveStrength:0.##})" : "")
             + (depthPassClip > 0f ? $", translucent (depth pass at {depthPassClip:0.###})" : "")
             + specularNote;
         // Each encode is single-threaded, so the three run side by side.
@@ -492,7 +522,7 @@ public static partial class ShaderBaker
             () => normalImage = hasNormal ? DdsTextures.Encode(normal, width, height, normalMap: true) : (MemoryImage?)null,
             () => emissiveImage = hasEmissive ? DdsTextures.Encode(emissive, width, height, normalMap: false) : (MemoryImage?)null);
         Result result = new Result(albedoImage, normalImage, emissiveImage, specularImage, specularScale, cutout, note,
-            map, asm, slotTextures, width, height, baseMaterial, depthPassClip);
+            map, asm, slotTextures, width, height, baseMaterial, depthPassClip, emissiveStrength);
         Remember(key, result);
         return result;
     }

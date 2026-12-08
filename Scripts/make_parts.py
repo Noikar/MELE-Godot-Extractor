@@ -17,9 +17,14 @@
 #     its other sex's base heads ("sexes", FaceSexes.cs: her shape and skin mapped onto his)
 #   - base: a species' other-sex base head (SEX_BASES), a plain head mesh the male sliders and
 #     skin are carried onto; not a "head" part, so it never lists among the male heads
+#   - suit: a quarian's whole look, one environment suit per sex (and pattern), every unnamed
+#     quarian's mesh in LE1-3 (SUITS; plan: quarian-creator.md), with --tints so the game recolors
+#     its four tint regions, and the visor exported for the game's live visor shader
+#     (TextureCache.VisorExtras, "me_visor"). Quarians have no head part: the suit is the body
 #
 # Frames: hmm (human men), hmf (human women and asari: asari wear HMF bodies), tur, sal, kro,
-# tuf (female turians: LE3's Nyreen, the only female turian in the trilogy, from the Omega DLC).
+# tuf (female turians: LE3's Nyreen, the only female turian in the trilogy, from the Omega DLC),
+# qrm and qrf (quarian men and women: each sex's suit, no body part of its own).
 # Every head and body of a frame shares its bind pose (Neck and Head within 2 mm, no rotation
 # difference, across LE1-3; checked 2026-11-28), so any head goes on any body of its frame.
 #
@@ -37,6 +42,9 @@ CREATOR_FORMAT = 2
 
 # LE3's Omega DLC package with Nyreen's head, armor, and clips (paths ME3/<DLC>/<file>).
 NYREEN = "ME3/DLC_EXP_Pack002/BioH_Nyreen_00.pcc"
+# LE3's Rannoch lab (Priority: Rannoch's Geth Server), where unnamed quarian scientists and
+# marines stand: both suit meshes and their instances.
+GTHLEG_LAB = "ME3/BioD_GthLeg_400Lab.pcc"
 
 # The manifests this reads and writes.
 MANIFESTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Manifests")
@@ -60,7 +68,40 @@ FRAMES = {
     "tuf": {"package": NYREEN, "mesh": "BIOG_TUF_ARM_NYR.NYRa.TUF_ARM_NYR_MDL",
             "mat": "BIOG_TUF_ARM_NYR.NYRa.TUF_ARM_NYRa_MAT_1a", "clips_from": "turian_presidium_a", "armor": "nyreen",
             "clip_swaps": {"Holster": "BIOG_HMF_CB_A.HMF_CB_PistolHolster_CB_Holster=Holster@" + NYREEN}},
+    # Quarians: each sex's suit mesh (every unnamed quarian wears one of the two), baked with the
+    # clips their whole-NPC models play (both sexes walk and run with HMF clips; their skeletons'
+    # rests differ, so each gets its own library). No body part: the suit is the body (SUITS).
+    "qrm": {"package": GTHLEG_LAB, "mesh": "BIOG_QRN_ARM_MED_R.MEDa.QRN_FAC_ARM_MEDa_MDL",
+            "clips_from": "quarian_flotilla_a", "body": False},
+    "qrf": {"package": GTHLEG_LAB, "mesh": "BIOG_QRN_ARM_LGT_R.LGTa.QRN_FAC_ARM_LGTa_MDL",
+            "clips_from": "quarian_flotilla_c", "body": False},
 }
+# Quarian suits (plan: quarian-creator.md), each an unnamed wearer's mesh with its own suit and
+# visor instances (their colors are the creator's starting values). The male suit's textures are
+# the same in LE2 and LE3 (mean difference 0.02 / 255), so it comes from LE3, whose are twice the
+# size; the female's were redrawn for LE3 under the same names (bold stripes, other tinted parts),
+# so she picks a pattern: LE2's (an audience member at Tali's trial, at the N7 memorial outro) or
+# LE3's (a Rannoch lab scientist). Capped at 2048 px like the bodies' bakes; the raw textures the
+# recoloring reads are shared in textures/ (from suits/, SUIT_SHARED_TEXTURES).
+SUITS = [
+    {"id": "suit_qrm", "frame": "qrm", "sex": "male", "package": GTHLEG_LAB,
+     "mesh": "BIOG_QRN_ARM_MED_R.MEDa.QRN_FAC_ARM_MEDa_MDL",
+     "mats": ["TheWorld.PersistentLevel.SFXStuntActor_11.BodySMC.MaterialInstanceConstant_13921",
+              "TheWorld.PersistentLevel.SFXStuntActor_11.BodySMC.MaterialInstanceConstant_13922"],
+     "note": "LE3 gthleg_marine_1"},
+    {"id": "suit_qrf_me2", "frame": "qrf", "sex": "female", "pattern": "me2", "package": "ME2/BioD_N7Mmnt2.pcc",
+     "mesh": "BIOG_QRN_ARM_LGT_R.LGTa.QRN_FAC_ARM_LGTa_MDL",
+     "mats": ["TheWorld.PersistentLevel.BioPawn_3.BioMaterialInstanceConstant_1040",
+              "TheWorld.PersistentLevel.BioPawn_3.BioMaterialInstanceConstant_1041"],
+     "note": "LE2 npca_Hawk2"},
+    {"id": "suit_qrf_me3", "frame": "qrf", "sex": "female", "pattern": "me3", "package": GTHLEG_LAB,
+     "mesh": "BIOG_QRN_ARM_LGT_R.LGTa.QRN_FAC_ARM_LGTa_MDL",
+     "mats": ["TheWorld.PersistentLevel.SFXStuntActor_1.BodySMC.MaterialInstanceConstant_13923",
+              "TheWorld.PersistentLevel.SFXStuntActor_1.BodySMC.MaterialInstanceConstant_13924"],
+     "note": "LE3 gthleg_scientist_4"},
+]
+SUIT_TEXTURE = "2048"
+SUIT_SHARED_TEXTURES = "../textures"
 # The other sex's base heads, by species: each a plain head mesh (no BioMorphFace) that the male
 # head is fitted onto (FaceSexes.cs, FaceSexFit.cs).
 SEX_BASES = {
@@ -123,7 +164,7 @@ HEAD_TEXTURE = "1024"
 # Where the heads' raw textures go, from a head's folder (heads/<species>/): textures/ beside
 # heads/, each file once by content, so heads of one base head share them.
 SHARED_TEXTURES = "../../textures"
-VERSION = 5  # 2: eyelash masks read linearized (sRGB), as ME1 draws them; 3: ME2/ME3 lashes blend too; 4: the specular leaves out what the shader draws with the light off (faces' rim glow); 5: specular_tints, the values the specular was baked with
+VERSION = 6  # 6: glows brighter than white keep their brightness (KHR_materials_emissive_strength); the shader analysis reads Max and Min. 2: eyelash masks read linearized (sRGB), as ME1 draws them; 3: ME2/ME3 lashes blend too; 4: the specular leaves out what the shader draws with the light off (faces' rim glow); 5: specular_tints, the values the specular was baked with
 
 
 def clip_args(entry: dict) -> list[str]:
@@ -165,6 +206,8 @@ def main() -> None:
                       "package": f["package"], "out": f"clips/{frame}.glb",
                       "args": [f["mesh"], "--clips-only"] + clips})
     for frame, f in FRAMES.items():
+        if not f.get("body", True):
+            continue
         armor = f.get("armor", "explorer")
         parts.append({"id": f"body_{frame}_{armor}", "part": "body", "frame": frame, "armor": armor,
                       "label": f"{frame} {armor.capitalize()} armor", "package": f["package"],
@@ -219,6 +262,17 @@ def main() -> None:
                 entry["sexes"].append(sex)
         parts.append(entry)
 
+    # Quarians: one suit per sex and pattern, the visor drawn live by the game.
+    for suit in SUITS:
+        entry = {"id": suit["id"], "part": "suit", "species": "quarian", "frame": suit["frame"], "sex": suit["sex"]}
+        if "pattern" in suit:
+            entry["pattern"] = suit["pattern"]
+        entry.update({"label": f"quarian {suit['sex']} suit" + (f" ({suit['pattern'].upper()})" if "pattern" in suit else ""),
+                      "note": suit["note"], "package": suit["package"], "out": f"suits/{suit['id']}.glb",
+                      "args": [suit["mesh"], "--mat", ",".join(suit["mats"]), "--max-texture", SUIT_TEXTURE, "--tints",
+                               "--shared-textures", SUIT_SHARED_TEXTURES]})
+        parts.append(entry)
+
     # Humans: ME1's own creator (chunk 6), one entry that writes both base heads with their
     # morph targets, every hair, the tables (creator/human.json), and the textures they name
     # (LexExport CreatorCommand).
@@ -231,8 +285,9 @@ def main() -> None:
         out.write(",\n".join("  " + json.dumps(p) for p in parts))
         out.write("\n ]\n}\n")
     bases = sum(len(s) for s in SEX_BASES.values())
-    print(f"parts.json: {len(FRAMES)} clip libraries, {len(FRAMES)} bodies, {heads} heads, {bases} other-sex base heads, "
-          f"{len(faces)} faces files")
+    bodies = sum(1 for f in FRAMES.values() if f.get("body", True))
+    print(f"parts.json: {len(FRAMES)} clip libraries, {bodies} bodies, {heads} heads, {bases} other-sex base heads, "
+          f"{len(faces)} faces files, {len(SUITS)} suits")
 
 
 if __name__ == "__main__":
