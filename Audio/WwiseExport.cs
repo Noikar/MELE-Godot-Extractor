@@ -159,6 +159,9 @@ public static class WwiseExport
     {
         IMEPackage pcc = EntryScope.OpenShared(packagePath)
             ?? throw new FileNotFoundException($"{Path.GetFileName(packagePath)} is missing from the install.");
+        // A WwiseStream path names one segment's music directly (LE2, whose events we can't read).
+        if (pcc.Exports.FirstOrDefault(e => e.ClassName == "WwiseStream" && e.InstancedFullPath == eventPath) is { } streamExport)
+            return ExportStreamMusic(packagePath, streamExport, outDir, name);
         ExportEntry wwiseEvent = pcc.Exports.FirstOrDefault(e => e.ClassName == "WwiseEvent" && e.InstancedFullPath == eventPath)
             ?? throw new InvalidDataException($"no WwiseEvent {eventPath} in {Path.GetFileName(packagePath)}");
         Library library = Load(packagePath);
@@ -278,6 +281,46 @@ public static class WwiseExport
         if (bridge != null)
             entry["bridge"] = bridge;
         return entry;
+    }
+
+    // One segment's music named by its WwiseStream: LE2's WwiseEvents carry no Id we can follow
+    // into the bank, so the extractor's music (ME2's mus_mordin_acq_conv_1) is named by its stream
+    // instead. The segment is the one whose track plays the stream; LE2's MusicTrack and
+    // MusicSegment layouts read the same as v134's (ReadSegment; checked on Wwise_Mordin_Acq_Music).
+    // Looped as a segment into itself with no fades: the next pass starts at the exit cue and the
+    // old one plays its post-exit tail out, as that bank's playlist transition (any to any:
+    // source time 0, sync to the exit cue, play post-exit; destination time 0) does. Writes
+    // <outDir>/<name>.wav; returns its music.json entry, as ExportMusic's without a volume.
+    private static JsonObject ExportStreamMusic(string packagePath, ExportEntry streamExport, string outDir, string name)
+    {
+        string streamPath = streamExport.InstancedFullPath;
+        uint source = (uint)ObjectBinary.From<WwiseStream>(streamExport).Id;
+        Library library = Load(packagePath);
+        // The track whose sources name the stream, then the segment whose children name the track.
+        WwiseBankParsed.HIRCObject track = library.Objects.Values.FirstOrDefault(o => o.Type == HIRCType.MusicTrack
+            && o.unparsed is { Length: >= 14 } data && BitConverter.ToUInt32(data, 5 + 5) == source)
+            ?? throw new InvalidDataException($"{streamPath}: no music track plays it");
+        byte[] child = [.. BitConverter.GetBytes(1u), .. BitConverter.GetBytes(track.ID)];
+        WwiseBankParsed.HIRCObject segment = library.Objects.Values.FirstOrDefault(o => o.Type == HIRCType.MusicSegment
+            && IndexOf(o.unparsed, child) >= 0)
+            ?? throw new InvalidDataException($"{streamPath}: no music segment holds its track");
+        Segment main = ReadSegment(library, segment.ID, streamPath);
+
+        Directory.CreateDirectory(outDir);
+        string file = name + ".wav";
+        main.Write(library, packagePath, Path.Combine(outDir, file), streamPath);
+        Console.WriteLine($"{name}: {streamPath} -> {main}");
+        return new JsonObject
+        {
+            ["file"] = file,
+            ["loop"] = true,
+            ["loop_exit"] = Math.Round(main.ExitMs / 1000.0, 4),
+            ["loop_end"] = Math.Round(main.EndMs / 1000.0, 4),
+            ["fade_in"] = 0.0,
+            ["fade_in_curve"] = CurveName(CurveLinear),
+            ["fade_out"] = 0.0,
+            ["fade_out_curve"] = CurveName(CurveLinear),
+        };
     }
 
     // Wwise's fade curves (AkCurveInterpolation), by id.

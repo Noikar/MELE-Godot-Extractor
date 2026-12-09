@@ -83,12 +83,17 @@ FRAMES = {
 # so she picks a pattern: LE2's (an audience member at Tali's trial, at the N7 memorial outro) or
 # LE3's (a Rannoch lab scientist). Capped at 2048 px like the bodies' bakes; the raw textures the
 # recoloring reads are shared in textures/ (from suits/, SUIT_SHARED_TEXTURES).
+# The eyes of the face inside the helmet glow at QRN_ARM_ALL_Emis_Colour_Vector x the "None" scalar:
+# every female suit (4.86, 4.86, 8.86) x 3, every male one (1, 1, 1) x 1, which never shows through
+# the visor. The male takes the female's (our pick, 2026-12-08), so both sexes' eyes read
+# through the game's 98% visor.
+FEMALE_EYE_GLOW = ["QRN_ARM_ALL_Emis_Colour_Vector=4.859174,4.859174,8.859174", "None=3"]
 SUITS = [
     {"id": "suit_qrm", "frame": "qrm", "sex": "male", "package": GTHLEG_LAB,
      "mesh": "BIOG_QRN_ARM_MED_R.MEDa.QRN_FAC_ARM_MEDa_MDL",
      "mats": ["TheWorld.PersistentLevel.SFXStuntActor_11.BodySMC.MaterialInstanceConstant_13921",
               "TheWorld.PersistentLevel.SFXStuntActor_11.BodySMC.MaterialInstanceConstant_13922"],
-     "note": "LE3 gthleg_marine_1"},
+     "params": FEMALE_EYE_GLOW, "note": "LE3 gthleg_marine_1"},
     {"id": "suit_qrf_me2", "frame": "qrf", "sex": "female", "pattern": "me2", "package": "ME2/BioD_N7Mmnt2.pcc",
      "mesh": "BIOG_QRN_ARM_LGT_R.LGTa.QRN_FAC_ARM_LGTa_MDL",
      "mats": ["TheWorld.PersistentLevel.BioPawn_3.BioMaterialInstanceConstant_1040",
@@ -270,7 +275,8 @@ def main() -> None:
         entry.update({"label": f"quarian {suit['sex']} suit" + (f" ({suit['pattern'].upper()})" if "pattern" in suit else ""),
                       "note": suit["note"], "package": suit["package"], "out": f"suits/{suit['id']}.glb",
                       "args": [suit["mesh"], "--mat", ",".join(suit["mats"]), "--max-texture", SUIT_TEXTURE, "--tints",
-                               "--shared-textures", SUIT_SHARED_TEXTURES]})
+                               "--shared-textures", SUIT_SHARED_TEXTURES]
+                     + [arg for param in suit.get("params", []) for arg in ("--param", param)]})
         parts.append(entry)
 
     # Humans: ME1's own creator (chunk 6), one entry that writes both base heads with their

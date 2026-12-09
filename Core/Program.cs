@@ -19,6 +19,9 @@ public static class Program
     // install `locate` finds.
     public static string GameRoot = Environment.GetEnvironmentVariable("ME_LE_ROOT");
 
+    // Names the install on any command's line (Run).
+    private const string GameRootArg = "--game-root=";
+
     // How every .glb is written. SharpGLTF merges all meshes' vertices into one shared buffer
     // view by default, and Godot's glTF parser copies an accessor's whole buffer view each time
     // it decodes one: on the Wards (one 25 MB view, about 18,000 accessors) that took 117 s of
@@ -70,6 +73,17 @@ public static class Program
         // Finding the install needs nothing from LEX or the game.
         if (args[0] == "locate")
             return LocateCommand.Run();
+
+        // --game-root=<dir> names the install for any command (the game passes the player's
+        // install to the quick music step it runs before `extract`); it's taken out of the
+        // arguments, so commands with open-ended lists don't read it as one of theirs.
+        string rootArg = args.FirstOrDefault(a => a.StartsWith(GameRootArg, StringComparison.Ordinal));
+        if (rootArg != null)
+        {
+            GameRoot = rootArg[GameRootArg.Length..];
+            args = [.. args.Where(a => !a.StartsWith(GameRootArg, StringComparison.Ordinal))];
+            Console.SetError(Console.Out);
+        }
         if ((args[0] == "manifest" && args.Length >= 4) || (args[0] == "extract" && args.Length >= 3))
         {
             GameRoot = args[0] == "extract" ? args[1] : args[2];
@@ -121,6 +135,8 @@ public static class Program
                 "vfx" when args.Length >= 3 => VfxCommand.Run(args[1], args[2]),
                 "shaders" when args.Length >= 3 => ShadersCommand.Run(args[1], args[2..]),
                 "2da" when args.Length >= 3 => TableCommand.Run(args[1], args[2]),
+                "items" when args.Length >= 2 => ItemsCommand.Run(args[1]),
+                "armor-audit" when args.Length >= 3 => ArmorAuditCommand.Run(args[1], args[2]),
                 "creator" when args.Length >= 2 => CreatorCommand.Run(args[1..]),
                 "faces" when args.Length >= 4 => FacesCommand.Run(args[1..]),
                 "conversation" when args.Length >= 3 => ConversationCommand.Run(args[1], args[2]),
@@ -218,6 +234,13 @@ public static class Program
                   Exports LE2/LE3 interactive music (a playlist looping one segment, e.g.
                   me3_title=Wwise_Main_Menu_Streaming.Play_mus_main_menu@ME3/SFXGame.pcc):
                   <out folder>/<id>.wav, merged into music.json with its loop points and fades.
+                  A WwiseStream path in place of the event exports the one segment playing it,
+                  looped into itself (LE2, e.g. extracting=Wwise_Mordin_Acq_Music.
+                  mus_mordin_acq_conv_1_wav@ME2/BioSnd_OmgPrA.pcc).
+
+              --game-root=<folder>
+                  On any command: the Legendary Edition install to read (else ME_LE_ROOT, else
+                  the first install `locate` finds).
 
               locate
                   Prints "FOUND <path>" for each Legendary Edition install found through Steam

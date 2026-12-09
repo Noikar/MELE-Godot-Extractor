@@ -56,6 +56,9 @@ public static class MeshCommand
     // game's mesh, (index % 1024, index / 1024) (exact even as half floats), since the .glb lists
     // them in another order: the face sliders' data is in the game's (FacesCommand). With no
     // --morph, the meshes named on the command line get them (a female base head, a plain mesh).
+    // "--param <name>=<value>" or "<name>=<r>,<g>,<b>" sets a material parameter by hand, over
+    // every instance's and override's (a scalar or a vector's RGB; the male quarian suit takes the
+    // female's eye glow so its eyes show through the visor, make_parts.py).
     public static int Run(string packagePath, string outPath, string[] args)
     {
         List<string> meshPaths = new List<string>();
@@ -67,6 +70,7 @@ public static class MeshCommand
         Dictionary<int, string[]> morphSwaps = new Dictionary<int, string[]>();
         List<string> hidden = new List<string>();
         List<string> pawnOverrides = new List<string>();
+        List<string> parameters = new List<string>();
         List<(string Path, string Clip, string Package, List<string> Bind)> anims = new List<(string Path, string Clip, string Package, List<string> Bind)>();
         // Per --anim index: the (pose, base) of its additive, each "path[@package.pcc]".
         Dictionary<int, (string Pose, string Base)> additives = new Dictionary<int, (string Pose, string Base)>();
@@ -121,6 +125,8 @@ public static class MeshCommand
                 hidden.Add(args[++i]);
             else if (args[i] == "--override" && i + 1 < args.Length)
                 pawnOverrides.Add(args[++i]);
+            else if (args[i] == "--param" && i + 1 < args.Length)
+                parameters.Add(args[++i]);
             else if (args[i] == "--check" && i + 1 < args.Length)
             {
                 string[] at = args[++i].Split('@', 2);
@@ -234,6 +240,9 @@ public static class MeshCommand
                 string[] at = overridePath.Split('@', 2);
                 textures.AddOverrides(FindExport(PackageFor(at.Length > 1 ? at[1] : null), at[0], "BioMaterialOverride"), keepSkinTone: true);
             }
+            // Hand-set parameters come last, so they win over every override.
+            foreach (string parameter in parameters)
+                textures.SetParameter(parameter);
 
             if (check != null)
             {

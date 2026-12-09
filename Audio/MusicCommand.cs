@@ -70,7 +70,7 @@ public static class MusicCommand
             string[] source = parts.Length == 2 ? parts[1].Split('@', 2) : [];
             if (source.Length != 2)
             {
-                Console.Error.WriteLine($"{spec}: expected <id>=<WwiseEvent path>@<package>");
+                Console.Error.WriteLine($"{spec}: expected <id>=<WwiseEvent or WwiseStream path>@<package>");
                 failures++;
                 continue;
             }

@@ -107,6 +107,8 @@ public class TextureCache
     // textures), which wins over every material instance's defaults.
     private readonly Dictionary<string, ExportEntry> _textureOverrides = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Vector3> _colorOverrides = new(StringComparer.OrdinalIgnoreCase);
+    // Scalar parameters set by hand (SetParameter); vectors set by hand join _colorOverrides.
+    private readonly Dictionary<string, float> _scalarOverrides = new(StringComparer.OrdinalIgnoreCase);
 
     // Material-name substrings whose sections are left out of the mesh.
     private readonly List<string> _hidden;
@@ -137,6 +139,24 @@ public class TextureCache
                 ? _pcc.GetEntry(parent.Value) : null;
         }
         return false;
+    }
+
+    // A parameter set by hand ("mesh --param"): "<name>=<value>" for a scalar, "<name>=<r>,<g>,<b>"
+    // for a vector's RGB (linear; its alpha stays the material's). Applied over every material
+    // that has it, after the appearance overrides.
+    public void SetParameter(string assignment)
+    {
+        string[] pair = assignment.Split('=', 2, StringSplitOptions.TrimEntries);
+        float[] values = pair.Length == 2
+            ? pair[1].Split(',', StringSplitOptions.TrimEntries).Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray()
+            : [];
+        if (values.Length == 1)
+            _scalarOverrides[pair[0]] = values[0];
+        else if (values.Length == 3)
+            _colorOverrides[pair[0]] = new Vector3(values[0], values[1], values[2]);
+        else
+            throw new ArgumentException($"--param takes <name>=<value> or <name>=<r>,<g>,<b>, not '{assignment}'.");
+        Console.WriteLine($"  parameter {pair[0]} = {pair[1]}");
     }
 
     // keepSkinTone leaves an earlier SkinTone in place. An ME1 pawn's override tints its
@@ -242,6 +262,9 @@ public class TextureCache
         }
         foreach ((string name, Vector3 color) in _colorOverrides)
             colors[name] = color;
+        // Like colors, a scalar set by hand applies by name; one the material lacks does nothing.
+        foreach ((string name, float value) in _scalarOverrides)
+            scalars[name] = value;
 
         MemoryImage? image = null;
         bool alphaMask = false;
