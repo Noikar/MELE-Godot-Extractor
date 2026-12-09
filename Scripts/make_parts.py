@@ -6,6 +6,10 @@
 #   - body: one default-armor body per frame, with no head (ME1's Devlon Explorer, resolved per
 #     wearer through ME1's Items_ItemEffectLevels; ME1 has no salarian rows, so salarians wear
 #     ME1's own SAL_ARM_LGTa, and krogan have no light rows, so they wear Explorer's medium)
+#   - body (armor): every armor look ME Zero's items draw (armor_looks.json, written by
+#     armor_looks.py from the armor audit; inventory chunk 4): a painted look one body each, a
+#     tinted family one body per stripe mask with --tints (the game bakes each look's colors onto
+#     it, CharacterTint), its textures shared in textures/; all at ARMOR_TEXTURE
 #   - head: every harvested alien head left after the cull (heads.json: not named, not
 #     excluded), exported alone with its first wearer's head instances (--morph-mat), carrying
 #     its materials' shaders translated for the game's recoloring bake (--tints, CharacterTint),
@@ -106,6 +110,10 @@ SUITS = [
      "note": "LE3 gthleg_scientist_4"},
 ]
 SUIT_TEXTURE = "2048"
+# Armor bodies (armor_looks.json): capped at 1024 px (picked 2026-12-09: about 4.5 MB a
+# look, 12.7 uncapped), the tinted ones' raw textures shared in textures/ like the suits'.
+ARMOR_TEXTURE = "1024"
+ARMOR_SHARED_TEXTURES = "../textures"
 SUIT_SHARED_TEXTURES = "../textures"
 # The other sex's base heads, by species: each a plain head mesh (no BioMorphFace) that the male
 # head is fitted onto (FaceSexes.cs, FaceSexFit.cs).
@@ -217,6 +225,17 @@ def main() -> None:
         parts.append({"id": f"body_{frame}_{armor}", "part": "body", "frame": frame, "armor": armor,
                       "label": f"{frame} {armor.capitalize()} armor", "package": f["package"],
                       "out": f"bodies/{frame}_{armor}.glb", "args": [f["mesh"], "--mat", f["mat"]]})
+    # Every other armor look's body (armor_looks.json; the default armor's looks use the bodies above).
+    armor_bodies = json.load(open("armor_looks.json", encoding="utf-8"))["bodies"]
+    for body_id, body in armor_bodies.items():
+        frame = body["frame"]
+        armor = body_id[len(f"body_{frame}_"):]
+        args = [body["mesh"], "--mat", body["mic"], "--max-texture", ARMOR_TEXTURE]
+        if body.get("tints"):
+            args += ["--tints", "--shared-textures", ARMOR_SHARED_TEXTURES]
+        parts.append({"id": body_id, "part": "body", "frame": frame, "armor": armor,
+                      "label": f"{frame} armor {armor}", "package": body["package"],
+                      "out": f"bodies/{frame}_{armor}.glb", "args": args})
     # The other sex's base heads, exported as the heads are (recolor data, vertex ids).
     for species, sexes in SEX_BASES.items():
         for sex in sexes:
@@ -292,7 +311,7 @@ def main() -> None:
         out.write("\n ]\n}\n")
     bases = sum(len(s) for s in SEX_BASES.values())
     bodies = sum(1 for f in FRAMES.values() if f.get("body", True))
-    print(f"parts.json: {len(FRAMES)} clip libraries, {bodies} bodies, {heads} heads, {bases} other-sex base heads, "
+    print(f"parts.json: {len(FRAMES)} clip libraries, {bodies} default bodies, {len(armor_bodies)} armor bodies, {heads} heads, {bases} other-sex base heads, "
           f"{len(faces)} faces files, {len(SUITS)} suits")
 
 
