@@ -10,6 +10,7 @@
 #     armor_looks.py from the armor audit; inventory chunk 4): a painted look one body each, a
 #     tinted family one body per stripe mask with --tints (the game bakes each look's colors onto
 #     it, CharacterTint), its textures shared in textures/; all at ARMOR_TEXTURE
+#   - body (casual): the civilian outfits worn with the armor slot empty (CASUAL), three a frame
 #   - head: every harvested alien head left after the cull (heads.json: not named, not
 #     excluded), exported alone with its first wearer's head instances (--morph-mat), carrying
 #     its materials' shaders translated for the game's recoloring bake (--tints, CharacterTint),
@@ -115,6 +116,59 @@ SUIT_TEXTURE = "2048"
 ARMOR_TEXTURE = "1024"
 ARMOR_SHARED_TEXTURES = "../textures"
 SUIT_SHARED_TEXTURES = "../textures"
+# Casual clothes, worn with the armor slot empty (inventory chunk 5b, 2026-12-10): three civilian
+# outfits per frame from the games' unnamed NPCs (LexExport clothes survey; no named characters'
+# outfits, no war-era ME3 clothes), the player's pick saved in the look ("casual"). Each body is
+# body_<frame>_casual_<key>; the first is a new character's. Female turians wear the male turian
+# ones (her skeleton is his) and Nyreen's hooded civilian outfit, NYRb, of her own. "sexes" limits
+# one to those sexes (a hood shaped for the male head). Capped like the armor bodies.
+CASUAL = {
+    "hmm": [
+        {"key": "me1_cthb", "label": "Jumpsuit", "package": "ME1/BIOG_HMM_ARM_CTH_R.pcc",
+         "mesh": "CTHb.HMM_ARM_CTHb_MDL", "mat": "CTHb.HMM_ARM_CTHb_MAT_4a"},
+        {"key": "me1_cthc", "label": "Tan Suit", "package": "ME1/BIOG_HMM_ARM_CTH_R.pcc",
+         "mesh": "CTHc.HMM_ARM_CTHc_MDL", "mat": "CTHc.HMM_ARM_CTHc_MAT_3a"},
+        {"key": "me2_cthc", "label": "Formal Coat", "package": "ME2/BIOG_HMM_ARM_CTH_R.pcc",
+         "mesh": "CTHc.HMM_ARM_CTHc_MDL"},
+    ],
+    "hmf": [
+        {"key": "me1_cthb", "label": "Jumpsuit", "package": "ME1/BIOG_HMF_ARM_CTH_R.pcc",
+         "mesh": "CTHb.HMF_ARM_CTHb_MDL", "mat": "CTHb.HMF_ARM_CTHb_MAT_1a"},
+        {"key": "me1_cthc", "label": "Red Gown", "package": "ME1/BIOG_HMF_ARM_CTH_R.pcc",
+         "mesh": "CTHc.HMF_ARM_CTHc_MDL", "mat": "CTHc.HMF_ARM_CTHc_MAT_1a"},
+        {"key": "me2_cthc", "label": "Dark Dress", "package": "ME2/BIOG_HMF_ARM_CTH_R.pcc",
+         "mesh": "CTHc.HMF_ARM_CTHc_MDL"},
+    ],
+    "tur": [
+        {"key": "me2_cthc", "label": "Collared Suit", "package": "ME2/BioD_CitAsL_220OpenMarket.pcc",
+         "mesh": "BIOG_TUR_ARM_CTH_R.CTHc.TUR_ARM_CTHc_MDL", "mat": "BIOG_TUR_ARM_CTH_R.CTHc.TUR_ARM_CTHc_MAT_1a"},
+        {"key": "me1_ctha", "label": "Hooded Coat", "package": "ME1/BIOG_TUR_ARM_CTH_R.pcc",
+         "mesh": "CTHa.TUR_ARM_CTHa_MDL", "mat": "CTHa.TUR_ARM_CTHa_MAT_1a"},
+        {"key": "me2_cthb", "label": "Work Cowl", "package": "ME2/BioA_OmgPrA_210ClinicMain.pcc",
+         "mesh": "BIOG_TUR_ARM_CTH_R.CTHb.TUR_ARM_CTHb_MDL"},
+    ],
+    "tuf": [
+        {"key": "nyrb", "label": "Nyreen's Hood",
+         "package": "ME3/DLC_EXP_Pack002/BioD_Omg001_620Nyreen_Conv.pcc",
+         "mesh": "BIOG_TUF_ARM_NYR.NYRb.TUF_ARM_NYRb_MDL", "mat": "BIOG_TUF_ARM_NYR.NYRb.TUF_ARM_NYRb_MAT_1a"},
+    ],
+    "kro": [
+        {"key": "me2_ctha", "label": "Gold Hood", "package": "ME2/BioD_OmgHub_230DenDance.pcc",
+         "mesh": "BIOG_KRO_ARM_CTH_R.CTHa.KRO_ARM_CTHa_MDL", "mat": "BIOG_KRO_ARM_CTH_R.CTHa.KRO_ARM_CTHa_MAT_1a"},
+        {"key": "me1_ctha", "label": "Pale Hood", "package": "ME1/BIOG_KRO_ARM_CTH_R.pcc",
+         "mesh": "CTHa.KRO_ARM_CTHa_MDL", "mat": "CTHa.KRO_ARM_CTHa_MAT_5a"},
+        {"key": "me3_ctha", "label": "Dark Hood", "package": "ME3/BioD_Kro002_950epilogue.pcc",
+         "mesh": "BIOG_KRO_ARM_CTH_R.CTHa.KRO_ARM_CTHa_MDL", "mat": "BIOG_KRO_ARM_CTH_R.CTHa.KRO_ARM_CTHa_MAT_5a"},
+    ],
+    "sal": [
+        {"key": "me1_ctha", "label": "Tunic", "package": "ME1/BIOA_JUG70_04_DSG.pcc",
+         "mesh": "biog_sal_arm_cth_r.CTHa.SAL_ARM_CTHa_MDL", "mat": "biog_sal_arm_cth_r.CTHa.SAL_ARM_CTHa_MAT_1a"},
+        {"key": "me1_cthc", "label": "Bodysuit", "package": "ME1/BIOA_STA30_01_DSG.pcc",
+         "mesh": "biog_sal_arm_cth_r.CTHc.SAL_ARM_CTHc_MDL", "mat": "biog_sal_arm_cth_r.CTHc.SAL_ARM_CTHc_MAT_1a"},
+        {"key": "me2_cthe", "label": "White Coat", "package": "ME2/BioD_KroPrL_450HospMorg.pcc",
+         "mesh": "BIOG_SAL_ARM_CTH_R.CTHe.SAL_ARM_CTHe_MDL", "mat": "BIOG_SAL_ARM_CTH_R.CTHe.SAL_ARM_CTHe_MAT_1a"},
+    ],
+}
 # The other sex's base heads, by species: each a plain head mesh (no BioMorphFace) that the male
 # head is fitted onto (FaceSexes.cs, FaceSexFit.cs).
 SEX_BASES = {
@@ -236,6 +290,17 @@ def main() -> None:
         parts.append({"id": body_id, "part": "body", "frame": frame, "armor": armor,
                       "label": f"{frame} armor {armor}", "package": body["package"],
                       "out": f"bodies/{frame}_{armor}.glb", "args": args})
+    # Casual clothes (CASUAL), in pick order; the game lists a frame's by "casual" and "order".
+    for frame, outfits in CASUAL.items():
+        for order, c in enumerate(outfits):
+            armor = f"casual_{c['key']}"
+            args = [c["mesh"]] + (["--mat", c["mat"]] if c.get("mat") else []) + ["--max-texture", ARMOR_TEXTURE]
+            entry = {"id": f"body_{frame}_{armor}", "part": "body", "frame": frame, "armor": armor,
+                     "casual": c["label"], "order": order, "label": f"{frame} casual {c['label']}",
+                     "package": c["package"], "out": f"bodies/{frame}_{armor}.glb", "args": args}
+            if c.get("sexes"):
+                entry["sexes"] = c["sexes"]
+            parts.append(entry)
     # The other sex's base heads, exported as the heads are (recolor data, vertex ids).
     for species, sexes in SEX_BASES.items():
         for sex in sexes:

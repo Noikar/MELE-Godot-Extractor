@@ -41,6 +41,32 @@ PARTS_DIR = "../../../GameData/parts"
 PER_SLOT = 24
 # OKLab distance under which two swatches count as one (a just-visible difference is about 0.02).
 MERGE = 0.02
+# A marking preset whose strongest wearer is under this draws nothing visible, so it's left out.
+MIN_MARKING_STRENGTH = 0.01
+# An accent wearer counts only at this strength or more (below it the color barely shows).
+MIN_ACCENT_STRENGTH = 0.1
+
+# Marking presets that draw another kept preset's marks at another strength (the Marking Strength
+# slider covers that), by marking prefix: each the preset's identity (texture file and drawn
+# layers, marking_swatches). Found with Tools/visual_qa.ps1 -Sheet marking_maps: the baked face
+# albedos' marking differences, cosine 0.98 or more across one head per game.
+DUPLICATE_MARKINGS: dict[str, list[str]] = {
+    "ASA_HED_": [
+        '["c83710fdfc0cbc5c.dds", ["100/1000"]]',
+    ],
+    "TUR_HED_": [
+        '["14b85aaaba898a43.dds", ["001/0000", "100/1110"]]',
+        '["57f3706126de023f.dds", ["100/0101"]]',
+        '["57f3706126de023f.dds", ["001/0101"]]',
+    ],
+    "SAL_HED_": [
+        '["98d8b6f401ab510a.dds", ["001/1100"]]',
+        '["98d8b6f401ab510a.dds", ["010/1010"]]',
+        '["98d8b6f401ab510a.dds", ["101/0100"]]',
+        '["98d8b6f401ab510a.dds", ["110/0010"]]',
+        '["98d8b6f401ab510a.dds", ["010/0010"]]',
+    ],
+}
 VERSION = 1
 
 # Skins Complexion never offers (picked in QA), by any head wearing the look: every head
@@ -48,6 +74,14 @@ VERSION = 1
 HIDDEN_SKINS = {
     # Male turian step 20 of 39 (0.61.0.3): a white smear across the middle of the face.
     "turian": ["turian_me3_citprs_ambis_cafe_csec_42f9"],
+    # Asari steps 9, 13, 14, 15, and 21 of 40 (0.67.0.1): dark patches over the face.
+    "asari": [
+        "asari_me2_bioface_bosasavanguard_738a",
+        "asari_me2_cithub_ad_burial_54a5",
+        "asari_me2_cithub_rpplot4_d66d",
+        "asari_me2_cithub_rpplot_contact4_428f",
+        "asari_me2_bioface_side_sad_asari_872f",
+    ],
 }
 
 # Each species' slots: the parameters that move together, the first being the swatch's main color
@@ -75,9 +109,16 @@ SLOTS = {
     },
     "asari": {
         "skin": {"kind": "colors", "params": [
-            "SkinTone", "ASA_HED_Diffuse_02_Colour", "ASA_HED_Diffuse_02_Colour_Scalar", "ASA_HED_Addn_Colour",
-            "ASA_HED_Addn_Colour_Scalar", "ASA_HED_Teeth_Colour_Vector"],
+            "SkinTone", "ASA_HED_Diffuse_02_Colour", "ASA_HED_Diffuse_02_Colour_Scalar",
+            "ASA_HED_Teeth_Colour_Vector"],
             "show": ["SkinTone", "ASA_HED_Diffuse_02_Colour"]},
+        # The skin's accent (ASA_HED_Addn: the head's own pattern, scales or ridge streaks, picked by
+        # its Addn_Mask_Vector) is a slot of its own (since 0.67.0.4): inside Skin Tone,
+        # another NPC's accent color painted gold, white, or green over the pattern. "strength"
+        # names its one scalar, which the creator's Accent Strength slider sets (starting at 0);
+        # only wearers who show it (that scalar at MIN_ACCENT_STRENGTH or more) give colors.
+        "accent": {"kind": "colors", "params": ["ASA_HED_Addn_Colour", "ASA_HED_Addn_Colour_Scalar"],
+                   "strength": "ASA_HED_Addn_Colour_Scalar"},
         "eyes": {"kind": "colors", "params": ["EYE_Iris_Colour_Vector", "EYE_White_Colour_Vector"]},
         # Asari makeup is a slot of its own.
         "makeup": {"kind": "colors", "params": [
@@ -283,10 +324,14 @@ def rounded(value):
 def color_swatches(sources: list[dict], spec: dict, stock: list[dict]) -> list[dict]:
     params = spec["params"]
     show = spec.get("show", [params[0]])
+    strength = spec.get("strength")
     candidates = [dict(s, tints={p: rounded(v) for p, v in s["tints"].items()}) for s in stock]
     for source in sources:
         tints = source["tints"]
         if params[0] not in tints:
+            continue
+        # A wearer whose accent is off shows no color.
+        if strength and float(tints.get(strength, 0.0)) < MIN_ACCENT_STRENGTH:
             continue
         candidates.append({"tints": {p: rounded(tints[p]) for p in params if p in tints}, "from": source["from"]})
     kept = curate(candidates, lambda c: features(c["tints"], params), len(stock))
@@ -301,6 +346,16 @@ def marking_params(spec: dict) -> list[str]:
     for layer in LAYERS:
         names += [prefix + layer, prefix + layer + "_Vector", prefix + layer + "_Scalar"]
     return names + spec.get("extra", [])
+
+
+def marking_strength(tints: dict, prefix: str) -> float:
+    """A marking's overall strength, as the creator's Marking Strength slider reads it
+    (CharacterSwatches.marking_strength): the blend scalar where the species has one (asari),
+    else the strongest texture channel either layer picks."""
+    blend = prefix + "Tatt_Blender_Scalar"
+    if blend in tints:
+        return float(tints[blend])
+    return max(max(tints.get(prefix + layer, [0, 0, 0])[:3]) for layer in LAYERS)
 
 
 def marking_on(tints: dict, prefix: str) -> bool:
@@ -324,7 +379,10 @@ def marking_swatches(sources: list[dict], spec: dict, files: dict) -> list[dict]
         none_tints[name] = 0.0
     # Presets by what they draw: the texture and each drawn layer's texture channel and mask
     # regions. Strengths and blends differ in small steps between NPCs, so presets drawing the same
-    # pattern count as one (the first NPC's values kept), and the most worn are kept.
+    # pattern count as one, and the most worn are kept. Each keeps its strongest wearer's values
+    # (the creator's Marking Strength slider starts there; 0.67.0.3: asari NPCs wearing a pattern
+    # at strength 0 made it look missing), and one nobody wears visibly is dropped.
+    duplicates = set(DUPLICATE_MARKINGS.get(prefix, []))
     presets: dict[str, dict] = {}
     for source in sources:
         tints, path = source["tints"], source["textures"].get(spec["texture"])
@@ -334,19 +392,27 @@ def marking_swatches(sources: list[dict], spec: dict, files: dict) -> list[dict]
             continue
         values = {p: rounded(tints[p]) for p in params if p in tints}
         identity = json.dumps([texture, sorted(drawn_layers(values, prefix))])
+        if identity in duplicates:
+            continue
+        strength = marking_strength(values, prefix)
         if identity in presets:
-            presets[identity]["count"] += 1
+            preset = presets[identity]
+            preset["count"] += 1
+            if strength > preset["strength"]:
+                preset.update({"tints": values, "from": source["from"], "strength": strength})
         else:
             presets[identity] = {"tints": values, "textures": {spec["texture"]: texture}, "from": source["from"],
-                                 "games": [], "count": 1}
+                                 "games": [], "count": 1, "strength": strength}
         # Each game's face shader draws a preset its own way (an LE1 asari's white cells are dots
         # on LE2's and LE3's heads): the games whose NPCs wore it, for the creator to filter by.
         if source["game"] not in presets[identity]["games"]:
             presets[identity]["games"] = sorted(presets[identity]["games"] + [source["game"]])
-    found = sorted(presets.values(), key=lambda p: -p["count"])[:PER_SLOT - 1]
+    visible = [p for p in presets.values() if p["strength"] >= MIN_MARKING_STRENGTH]
+    found = sorted(visible, key=lambda p: -p["count"])[:PER_SLOT - 1]
     found.sort(key=lambda p: (p["textures"][spec["texture"]], sorted(drawn_layers(p["tints"], prefix))))
     for p in found:
         del p["count"]
+        del p["strength"]
     return [{"tints": none_tints, "none": True}] + found
 
 
