@@ -294,7 +294,10 @@ def main() -> None:
     for frame, outfits in CASUAL.items():
         for order, c in enumerate(outfits):
             armor = f"casual_{c['key']}"
-            args = [c["mesh"]] + (["--mat", c["mat"]] if c.get("mat") else []) + ["--max-texture", ARMOR_TEXTURE]
+            # --tints: bare skin (hands, arms, neck) is the clothing shader's SkinTone, which the
+            # game bakes in the wearer's own (CharacterTint), not the source NPC's.
+            args = [c["mesh"]] + (["--mat", c["mat"]] if c.get("mat") else []) \
+                + ["--max-texture", ARMOR_TEXTURE, "--tints", "--shared-textures", ARMOR_SHARED_TEXTURES]
             entry = {"id": f"body_{frame}_{armor}", "part": "body", "frame": frame, "armor": armor,
                      "casual": c["label"], "order": order, "label": f"{frame} casual {c['label']}",
                      "package": c["package"], "out": f"bodies/{frame}_{armor}.glb", "args": args}
