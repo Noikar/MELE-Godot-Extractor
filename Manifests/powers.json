@@ -97,6 +97,7 @@
         "menu_open": "Wwise_Generic_GUI.Play_CharacterCreateForward@ME2/SFXGame.pcc",
         "menu_close": "Wwise_Generic_GUI.Play_CharacterCreateBack@ME2/SFXGame.pcc",
         "submenu": "Wwise_Generic_GUI.Play_BrowserSelectMenu",
+        "submenu_back": "Wwise_Generic_GUI.Play_MPAppearanceBack",
         "back": "Wwise_Generic_GUI.Play_MessageBoxB",
         "confirm": "Wwise_Generic_GUI.Play_MessageBoxA",
         "move": "Wwise_Generic_GUI.Play_SaveLoadMove",
