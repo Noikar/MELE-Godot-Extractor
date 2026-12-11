@@ -100,18 +100,27 @@ public static class AnimationBaker
         // locomotion clips report 0 (authored in place), so CharacterModel's clip speeds are
         // tuned by eye instead.
         float speed = 0f;
+        string travelNote = "";
         if (rootBone >= 0 && frames > 1)
         {
             Vector3 start = FromPsa(psa.Keys[info.FirstRawFrame * boneCount + rootBone].Position);
             Vector3 end = FromPsa(psa.Keys[(info.FirstRawFrame + frames - 1) * boneCount + rootBone].Position);
             speed = new Vector2(end.X - start.X, end.Y - start.Y).Length() * UnrealSpace.UnitsToMeters / ((frames - 1) / rate);
+
+            // Where the removed travel would have taken the body, in the model's glTF space (m),
+            // e.g. a cover lean's step out past the edge, which the controller moves instead.
+            if (inPlace && speed > 0.01f)
+            {
+                Vector3 travel = UnrealSpace.Position(end) - UnrealSpace.Position(start);
+                travelNote = $", travel ({travel.X:F2}, {travel.Y:F2}, {travel.Z:F2}) m";
+            }
         }
 
         string spreadNote = keys.Spread > 0 ? $", {keys.Spread} tracks with fewer keys spread over the clip" : "";
         string addedNote = additive == null ? ""
             : $", plus {additive.Name} on {additive.Deltas.Keys.Count(bone => psa.Bones.Any(p => p.Name.Equals(bone, StringComparison.OrdinalIgnoreCase)))}/{additive.Deltas.Count} of its moving bones";
         Console.WriteLine($"  anim {clipName}: {frames} frames @ {rate:F0} fps ({frames / rate:F2} s), "
-            + $"{boneCount - skipped}/{boneCount} tracks mapped{(bindBones?.Count > 0 ? $", held at bind: {string.Join(", ", bindBones)}" : "")}{spreadNote}{addedNote}, root speed {speed:F2} m/s{(inPlace ? " (removed, in place)" : "")}.");
+            + $"{boneCount - skipped}/{boneCount} tracks mapped{(bindBones?.Count > 0 ? $", held at bind: {string.Join(", ", bindBones)}" : "")}{spreadNote}{addedNote}, root speed {speed:F2} m/s{(inPlace ? " (removed, in place)" : "")}{travelNote}.");
         return boneCount - skipped;
     }
 
