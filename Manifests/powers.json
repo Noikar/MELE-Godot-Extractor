@@ -101,7 +101,7 @@
         "back": "Wwise_Generic_GUI.Play_MessageBoxB",
         "confirm": "Wwise_Generic_GUI.Play_MessageBoxA",
         "move": "Wwise_Generic_GUI.Play_SaveLoadMove",
-        "tab": "Wwise_Generic_GUI.Play_CategorySwitch",
+        "tab": "Wwise_Generic_GUI.Play_gui_console_cancel@ME2/SFXGame.pcc",
         "weapon": "Wwise_Generic_GUI.Play_WeaponGUIExit",
         "armor": "Wwise_Generic_GUI.Play_SubpageSwitch@ME2/SFXGame.pcc",
         "setting": "Wwise_Generic_GUI.Play_gui_options_changesetting@ME2/SFXGame.pcc",
