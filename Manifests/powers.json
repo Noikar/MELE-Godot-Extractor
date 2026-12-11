@@ -87,6 +87,28 @@
         "beep": "Wwise_VFX_Tech.Play_vfx_omni_beep_button@ME3/BIO_COMMON.pcc",
         "end": "Wwise_VFX_Tech.Play_vfx_omni_tool_end"
       }
+    },
+    {
+      "id": "gui",
+      "label": "Menu sounds",
+      "note": "Not a power: the menus' sounds (UISounds), picked by ear from LE2's and LE3's Wwise_Generic_GUI events (GUI_Sound_Mappings tags). LE3's are in ME3/SFXGame.pcc, LE2's in ME2/SFXGame.pcc.",
+      "package": "ME3/SFXGame.pcc",
+      "sounds": {
+        "menu_open": "Wwise_Generic_GUI.Play_CharacterCreateForward@ME2/SFXGame.pcc",
+        "menu_close": "Wwise_Generic_GUI.Play_CharacterCreateBack@ME2/SFXGame.pcc",
+        "submenu": "Wwise_Generic_GUI.Play_BrowserSelectMenu",
+        "back": "Wwise_Generic_GUI.Play_MessageBoxB",
+        "confirm": "Wwise_Generic_GUI.Play_MessageBoxA",
+        "move": "Wwise_Generic_GUI.Play_SaveLoadMove",
+        "tab": "Wwise_Generic_GUI.Play_CategorySwitch",
+        "weapon": "Wwise_Generic_GUI.Play_WeaponGUIExit",
+        "armor": "Wwise_Generic_GUI.Play_SubpageSwitch@ME2/SFXGame.pcc",
+        "setting": "Wwise_Generic_GUI.Play_gui_options_changesetting@ME2/SFXGame.pcc",
+        "error": "Wwise_Generic_GUI.Play_OptionsChange",
+        "popup": "Wwise_Generic_GUI.Play_Notification",
+        "notify": "Wwise_Generic_GUI.Play_gui_notification@ME2/SFXGame.pcc",
+        "exit": "Wwise_Generic_GUI.Play_InGameGuiExit"
+      }
     }
   ]
 }
