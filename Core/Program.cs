@@ -148,6 +148,7 @@ public static class Program
                 "decals" when args.Length >= 2 => DecalsCommand.Run(args[1]),
                 "lightmaps" when args.Length >= 3 => LightmapsCommand.Run(args[1], args[2], args.Length >= 4 ? int.Parse(args[3]) : 20),
                 "refs" when args.Length >= 3 => RefsCommand.Run(args[1], args[2]),
+                "gfx" when args.Length >= 4 => GfxCommand.Run(args[1], args[2], args[3]),
                 "script" when args.Length >= 3 => ScriptCommand.Run(args[1], args[2..]),
                 "wwise" when args.Length >= 3 => WwiseExport.Describe(ResolvePackage(args[1]), args[2]),
                 _ => PrintUsage(),

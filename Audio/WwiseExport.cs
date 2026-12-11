@@ -479,9 +479,22 @@ public static class WwiseExport
             PrintNode(library, child, indent + "  ", packagePath);
     }
 
-    private static uint EventId(ExportEntry wwiseEvent) =>
-        (uint)(wwiseEvent.GetProperties().GetProp<IntProperty>("Id")?.Value
-            ?? throw new InvalidDataException($"{wwiseEvent.InstancedFullPath} has no Id"));
+    // LE3 stores the event's id; LE2's WwiseEvents have none, since Wwise ids are the FNV-1 hash
+    // of the lowercase event name (Play_MainMenuSelect), which is what LE2's banks key it by.
+    private static uint EventId(ExportEntry wwiseEvent)
+    {
+        IntProperty id = wwiseEvent.GetProperties().GetProp<IntProperty>("Id");
+        return id != null ? (uint)id.Value : WwiseNameHash(wwiseEvent.ObjectName.Instanced);
+    }
+
+    // Wwise's 32-bit FNV-1 hash of a name (lowercased): multiply, then xor each byte.
+    private static uint WwiseNameHash(string name)
+    {
+        uint hash = 2166136261;
+        foreach (byte b in System.Text.Encoding.ASCII.GetBytes(name.ToLowerInvariant()))
+            hash = (hash * 16777619) ^ b;
+        return hash;
+    }
 
     // ---------------------------------------------------------------
     // The event's layers
