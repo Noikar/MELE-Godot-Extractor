@@ -18,7 +18,7 @@ namespace LexExport;
 //
 // A move track's keys (PosTrack, EulerTrack: roll, pitch, yaw in degrees as X, Y, Z) are
 // FInterpCurves, Hermite between keys with their stored tangents. With IMF_RelativeToInitial
-// (the default) they're relative to the actor's placed location and rotation, in its frame:
+// they're relative to the actor's placed location and rotation, in its frame:
 // the matinee's transform is RelTM · InitialTM, so a key's offset turns with the actor.
 public partial class LevelBuilder
 {
@@ -97,7 +97,7 @@ public partial class LevelBuilder
         PropertyCollection track = mover.Track.GetProperties();
         List<CurveKey> positions = Curve(track.GetProp<StructProperty>("PosTrack"));
         List<CurveKey> rotations = Curve(track.GetProp<StructProperty>("EulerTrack"));
-        bool relative = track.GetProp<EnumProperty>("MoveFrame")?.Value.Instanced is null or "IMF_RelativeToInitial";
+        bool relative = MoveFrame(track) == "IMF_RelativeToInitial";
 
         // ActorToWorld is pre-pivot · scale · rotation · location; the matinee replaces the last two.
         Matrix4x4 placed = UnrealTransform.ActorToWorld(actorProps);
@@ -134,6 +134,11 @@ public partial class LevelBuilder
             ["rotation"] = rotation,
         };
     }
+
+    // A move track's frame. Unset means UE3's enum default, IMF_World (index 0): ME1's elevator
+    // cars leave it unset and key world positions, while the sky traffic sets IMF_RelativeToInitial.
+    private static string MoveFrame(PropertyCollection track) =>
+        track.GetProp<EnumProperty>("MoveFrame")?.Value.Instanced ?? "IMF_World";
 
     private static float Round(float v) => MathF.Round(v, 5);
 

@@ -38,6 +38,8 @@ public partial class LevelBuilder
         public string MarkerKey;        // its CoverSlotMarker's NavKey (a path point), or null
         public CoverRef? Mantle;
         public List<(int Direction, CoverRef Target)> Slips = new List<(int, CoverRef)>();
+        public List<(int Direction, CoverRef Target)> Swats = new List<(int, CoverRef)>();
+        public List<(int Direction, CoverRef Target)> Turns = new List<(int, CoverRef)>();
         public List<CoverRef> Overlaps = new List<CoverRef>();
     }
 
@@ -116,18 +118,42 @@ public partial class LevelBuilder
                     entry.Actions.Add("swat_left");
                 if (Flag("bCanSwatTurn_Right") && Flag("bAllowSwatTurn"))
                     entry.Actions.Add("swat_right");
+                if (Flag("bCanCoverTurn_Left") && Flag("bAllowCoverTurn"))
+                    entry.Actions.Add("turn_left");
+                if (Flag("bCanCoverTurn_Right") && Flag("bAllowCoverTurn"))
+                    entry.Actions.Add("turn_right");
                 if (Flag("bPlayerOnly"))
                     entry.Actions.Add("player_only");
                 if (!Flag("bEnabled") || linkDisabled)
                     entry.Actions.Add("disabled");
 
-                // Its marker: a path point, so routes can end on the slot.
+                // Its marker: a path point, so routes can end on the slot. Its PathList also holds
+                // the SwatTurnReachSpecs (cover-to-cover dashes across gaps) and CoverTurnReachSpecs
+                // (90-degree turns around outer corners), whose targets are packed on the slot.
                 if (pcc.TryGetUExport(slot.GetProp<ObjectProperty>("SlotMarker")?.Value ?? 0, out ExportEntry marker))
                 {
                     entry.MarkerKey = NavKey(pcc, marker);
                     _coverMarkers[entry.MarkerKey] = (info.Key, i);
-                    Vector3 markerAt = UnrealTransform.ActorToWorld(marker.GetProperties()).Translation;
+                    PropertyCollection markerProps = marker.GetProperties();
+                    Vector3 markerAt = UnrealTransform.ActorToWorld(markerProps).Translation;
                     _coverMarkerGaps.Add(Vector3.Distance(markerAt, ueAt));
+                    foreach (ObjectProperty specRef in markerProps.GetProp<ArrayProperty<ObjectProperty>>("PathList") ?? new ArrayProperty<ObjectProperty>("PathList"))
+                    {
+                        if (!pcc.TryGetUExport(specRef.Value, out ExportEntry spec))
+                            continue;
+                        if (spec.ClassName != "SwatTurnReachSpec" && spec.ClassName != "CoverTurnReachSpec")
+                            continue;
+                        PropertyCollection specProps = spec.GetProperties();
+                        if (specProps.GetProp<StructProperty>("End") is not StructProperty end || ReadCoverRef(pcc, end) is not CoverRef to)
+                            continue;
+                        // ECoverDirection: 1 = CD_Left (-1), 2 = CD_Right (1).
+                        byte specDir = specProps.GetProp<ByteProperty>("SpecDirection")?.Value ?? 0;
+                        int dir = specDir == 1 ? -1 : specDir == 2 ? 1 : 0;
+                        if (spec.ClassName == "SwatTurnReachSpec")
+                            entry.Swats.Add((dir, to));
+                        else
+                            entry.Turns.Add((dir, to));
+                    }
                 }
 
                 if (slot.GetProp<StructProperty>("MantleTarget") is StructProperty mantle && ReadCoverRef(pcc, mantle) is CoverRef target)
@@ -236,6 +262,22 @@ public partial class LevelBuilder
                 }
                 if (slips.Count > 0)
                     entry["slip"] = slips;
+                JsonArray swats = new JsonArray();
+                foreach ((int direction, CoverRef target) in slot.Swats)
+                {
+                    if (Resolve(target) is (int, int) to)
+                        swats.Add(new JsonArray(direction, to.Slot, to.Point));
+                }
+                if (swats.Count > 0)
+                    entry["swat"] = swats;
+                JsonArray turns = new JsonArray();
+                foreach ((int direction, CoverRef target) in slot.Turns)
+                {
+                    if (Resolve(target) is (int, int) to)
+                        turns.Add(new JsonArray(direction, to.Slot, to.Point));
+                }
+                if (turns.Count > 0)
+                    entry["turn"] = turns;
                 JsonArray overlaps = new JsonArray();
                 foreach (CoverRef claim in slot.Overlaps)
                 {
@@ -261,9 +303,11 @@ public partial class LevelBuilder
         int Count(string action) => _coverLinks.Sum(l => l.Slots.Count(s => s.Actions.Contains(action)));
         string gaps = _coverMarkerGaps.Count == 0 ? "no markers"
             : $"markers {_coverMarkerGaps.Average():0.#} uu from their slots on average, {_coverMarkerGaps.Max():0.#} at most";
+        int swats = _coverLinks.Sum(l => l.Slots.Sum(s => s.Swats.Count));
+        int turns = _coverLinks.Sum(l => l.Slots.Sum(s => s.Turns.Count));
         return $"Cover: {_coverLinks.Count} links, {_coverSlots} slots ({_coverStanding} standing, {_coverMid} mid), "
             + $"{Count("lean_left") + Count("lean_right")} leans, {Count("pop_up")} pop-ups, {Count("mantle")} mantles, "
-            + $"{Count("disabled")} disabled, {Count("player_only")} player-only; {gaps}"
+            + $"{swats} swat turns, {turns} 90-turns, {Count("disabled")} disabled, {Count("player_only")} player-only; {gaps}"
             + (_coverUnresolved.Count > 0 ? $"; {_coverUnresolved.Count} references not exported (" + string.Join(", ", _coverUnresolved.Distinct().Take(8)) + ")" : "") + ".";
     }
 }

@@ -538,6 +538,8 @@ public partial class LevelBuilder
         int shadowlessBefore = _shadowlessTriangles;
         _receivers.Clear();
         _movers = FindMovers(pcc);
+        // Elevator cars, and which actors ride with each (LevelCars.cs).
+        FindCars(pcc, packageName, only);
         // Decals go last: they draw on their receivers, which may come later in the actor list.
         List<(ExportEntry Actor, ExportEntry Component)> decals = new List<(ExportEntry Actor, ExportEntry Component)>();
         List<string> borrowed = new List<string>();
@@ -560,6 +562,9 @@ public partial class LevelBuilder
             {
                 string actorName = actor.ObjectName.Instanced;
                 string[] hits = only.Where(p => FileSystemName.MatchesSimpleExpression(BorrowActor(p), actorName, ignoreCase: true)).ToArray();
+                // A borrowed car brings what rides with it (its doors, console, and lights).
+                if (hits.Length == 0 && _carOf.ContainsKey(actor.UIndex))
+                    hits = [actorName];
                 if (hits.Length == 0)
                     continue;
                 matched.UnionWith(hits);
@@ -607,6 +612,7 @@ public partial class LevelBuilder
         }
         // After the decals, which only need the receivers' transforms and lighting.
         WriteMergedChunks(packageName);
+        FinishCars();
 
         if (_trimeshTriangles - trisBefore > _shadowlessTriangles - shadowlessBefore)
             _scene.AddRigidMesh(trimesh, _collision.CreateNode(trimesh.Name));
@@ -741,6 +747,10 @@ public partial class LevelBuilder
         }
         else if (cls == "BioPawn" && TryAddPawn(pcc, actor))
         {
+        }
+        else if (cls == "BioStage" && _carOf.TryGetValue(actor.UIndex, out CarBuild stageCar))
+        {
+            AddCarStage(stageCar, actor, props);
         }
         else
         {
@@ -917,6 +927,9 @@ public partial class LevelBuilder
         placeable["package"] = packageName;
         NodeBuilder node = new NodeBuilder($"{packageName}_{actor.ObjectName.Instanced}", new JsonObject { ["placeable"] = placeable });
         _placeablesNode.AddNode(node);
+        // A car's doors and console ride with it (the game moves them; LevelCars.cs).
+        if (_carOf.TryGetValue(actor.UIndex, out CarBuild car))
+            car.Placeables.Add(node.Name);
         node.LocalMatrix = UnrealTransform.ToGltf(UnrealTransform.ComponentToActor(componentProps) * actorToWorld);
         _skeletalPlaceables++;
         // Doors never get names; read the mesh's bounds only for the classes that may.
@@ -1328,6 +1341,17 @@ public partial class LevelBuilder
             || componentProps.GetProp<BoolProperty>("HiddenGame")?.Value == true
             || actor.ClassName == "BioLedgeMeshActor"
             || meshExport.InstancedFullPath == "biog_apl_invisible_p.Invisible";
+        // A car, and the static meshes riding with it, draw and collide in the car's frame
+        // (LevelCars.cs): never merged, and their collision moves with it.
+        if (_carOf.TryGetValue(actor.UIndex, out CarBuild car))
+        {
+            if (!hidden)
+                AddRenderInstance(pcc, actor, component, componentProps, meshExport, geometry, world, car.Node, textures,
+                    parentWorld: car.Initial);
+            if (BlocksPlayer(actorProps, componentProps))
+                AddCarCollision(car, geometry, world, !hidden && componentProps.GetProp<BoolProperty>("CastShadow")?.Value != false);
+            return;
+        }
         JsonObject mover = MoverExtras(actor, actorProps, UnrealTransform.ComponentToActor(componentProps));
         if (!hidden)
             AddRenderInstance(pcc, actor, component, componentProps, meshExport, geometry, world, packageNode, textures,
@@ -1397,7 +1421,7 @@ public partial class LevelBuilder
     // join its package's merged chunks (LevelMerge.cs); its other sections stay on its own node.
     private void AddRenderInstance(IMEPackage pcc, ExportEntry actor, ExportEntry component, PropertyCollection componentProps,
         ExportEntry meshExport, MeshGeometry geometry, Matrix4x4 world, NodeBuilder packageNode, TextureCache textures,
-        string nodeName = null, JsonObject mover = null, bool mergeable = false)
+        string nodeName = null, JsonObject mover = null, bool mergeable = false, Matrix4x4? parentWorld = null)
     {
         // The component's material overrides, per element.
         int[] overrides = componentProps.GetProp<ArrayProperty<ObjectProperty>>("Materials")?.Select(o => o.Value).ToArray() ?? [];
@@ -1493,7 +1517,10 @@ public partial class LevelBuilder
             }
             NodeBuilder node = new NodeBuilder(name, extras);
             packageNode.AddNode(node);
-            node.LocalMatrix = UnrealTransform.ToGltf(world);
+            // Under a car, in the car's frame (parentWorld: the car node's own world frame).
+            node.LocalMatrix = parentWorld is Matrix4x4 parent
+                ? UnrealTransform.ToGltf(world) * Inverse(UnrealTransform.ToGltf(parent))
+                : UnrealTransform.ToGltf(world);
             _scene.AddRigidMesh(render, node);
             // Lightmapped: which lights it draws live is settled once every light is read.
             if (LightPasses && lighting["type"].GetValue<string>() != "none")
@@ -2313,6 +2340,9 @@ public partial class LevelBuilder
         }
         NodeBuilder node = new NodeBuilder($"{component.ClassName.Replace("Component", "")}_{_lightCount}", extras);
         _lights.AddNode(node);
+        // A car's lights ride with it (the game moves them; LevelCars.cs).
+        if (_carOf.TryGetValue(actor.UIndex, out CarBuild car))
+            car.Lights.Add(node.Name);
 
         // Unreal lights shine along their +X axis; glTF lights along their node's -Z.
         Vector3 position = UnrealSpace.Position(world.Translation);
@@ -2367,6 +2397,8 @@ public partial class LevelBuilder
             + string.Join(", ", _targetNames.GroupBy(n => n).OrderBy(g => g.Key).Select(g => g.Count() > 1 ? $"{g.Key} x{g.Count()}" : g.Key)) + ".");
         if (_moverCount > 0)
             Console.WriteLine($"Movers (looping matinees from level load): {_moverCount}.");
+        if (_carCount > 0)
+            Console.WriteLine($"Elevator cars: {_carCount}.");
         Console.WriteLine($"Ambient sounds: {_ambientSounds} ({_ambientMusic} music); music volumes: {_musicVolumeCount}; stream volumes: {_streamVolumeCount}.");
         if (_pawnsNode != null)
         {

@@ -1,5 +1,5 @@
 {
-  "version": 37,
+  "version": 38,
   "levels": [
     {
       "id": "title",
@@ -14,7 +14,7 @@
       "id": "wards",
       "label": "Citadel Wards",
       "map": "Wards",
-      "note": "ME1 BIOA_STA60 sublevels, those ME1 shows in a normal visit (the Default streaming state of BIOA_STA00's BioTriggerStreams), plus 05B. Geometry is in _LAY, _ART, and _PLC; blocking volumes are in the base _DSG. The _DSG variants hold the furnishings (market stalls, bar seating, clinic beds, casino tables) and the crowd: Default takes 01nodest, 02rail, 08nodest, and 05women (Chora's Den's dancers) and leaves out the story states' (01destiny, 01scenic, 03quarian, 07toss, 08destiny, 11news). 05B, Fist's hideout as set for the fight (state_choraslockdown), is kept for its crates and extinguishers; its armed guards aren't ambient. Ambient sounds are in the _SND sublevels (and 05A_DSG: Chora's Den's music). The Flux and ChorasDen music volumes silence the area music; their clubs play their own as AmbientSounds.",
+      "note": "ME1 BIOA_STA60 sublevels, those ME1 shows in a normal visit (the Default streaming state of BIOA_STA00's BioTriggerStreams), plus 05B. Geometry is in _LAY, _ART, and _PLC; blocking volumes are in the base _DSG. The _DSG variants hold the furnishings (market stalls, bar seating, clinic beds, casino tables) and the crowd: Default takes 01nodest, 02rail, 08nodest, and 05women (Chora's Den's dancers) and leaves out the story states' (01destiny, 01scenic, 03quarian, 07toss, 08destiny, 11news). 05B, Fist's hideout as set for the fight (state_choraslockdown), is kept for its crates and extinguishers; its armed guards aren't ambient. Ambient sounds are in the _SND sublevels (and 05A_DSG: Chora's Den's music). The Flux and ChorasDen music volumes silence the area music; their clubs play their own as AmbientSounds. The lower Wards car to the C-Sec Academy (BIOA_STA30_06_PLC InterpActor_2, with its looping shaft segments, and its shaft from BIOA_STA30_06_LAY down to just past its midpoint) is borrowed for the Wards' leg, parked at its Wards stop until the game moves it.",
       "music": ["Wards", "Flux", "ChorasDen"],
       "music_volumes": "ME1/BIOA_STA00.pcc",
       "stream_volumes": "ME1/BIOA_STA00.pcc",
@@ -23,6 +23,10 @@
       "transit": { "package": "ME1/BIOA_STA00.pcc", "tags": "stage_callCab?" },
       "npcs": "*_amb_*,Keeper",
       "collision_bounds": { "min": [-185, -370, -120], "max": [130, 15, 215] },
+      "borrow": [
+        { "package": "ME1/BIOA_STA30_06_PLC.pcc", "actors": "InterpActor_2,InterpActor_10,InterpActor_11,InterpActor_12,InterpActor_13" },
+        { "package": "ME1/BIOA_STA30_06_LAY.pcc", "actors": "StaticMeshActor_3491", "clip": { "min": [-75, -322, 87], "max": [-48, -245, 100] } }
+      ],
       "packages": [
         "ME1/BIOA_STA60_??_LAY.pcc",
         "ME1/BIOA_STA60_??_ART.pcc",
@@ -35,7 +39,7 @@
       "id": "presidium",
       "label": "Citadel Presidium",
       "map": "Presidium",
-      "note": "ME1 BIOA_STA20 sublevels. Geometry is in _LAY, _ART, and _PLC; blocking volumes are in the base _DSG. The lettered _DSG variants are separate rooms (none puts a prop where another does): the ring's quarters (02A-D), the shops (04A), the Consort's waiting room (04C), the embassies (07A, 10A, 10D), the lounge (09A); 01A and 04B are empty. The cutscene sets (10B, 10C, 10E) and the named plot-state variants (02statue, 06consort, 10udina) were judged in game and kept. The crowd is tagged sta20_presidium_*, sta20_lounge_*, and sta20_amb_*, plus the Keepers and generic staff (the Consort's acolytes and clients, the embassy diplomats); named and quest characters are left out, except Avina, the guide VI, at her three Presidium Tourism Terminals (sta20_avina*). The Citadel Tower elevator car (with its door, console, lights, and the sky light that alone fills its shell, channel Unnamed_1) is borrowed from BIOA_STA70_01_PLC, where ME1 keeps it, parked at the Presidium's Tower corridor; its landing frame (beams, walls, and header) and the bottom 37 m of its shaft come from BIOA_STA70_01_LAY.",
+      "note": "ME1 BIOA_STA20 sublevels. Geometry is in _LAY, _ART, and _PLC; blocking volumes are in the base _DSG. The lettered _DSG variants are separate rooms (none puts a prop where another does): the ring's quarters (02A-D), the shops (04A), the Consort's waiting room (04C), the embassies (07A, 10A, 10D), the lounge (09A); 01A and 04B are empty. The cutscene sets (10B, 10C, 10E) and the named plot-state variants (02statue, 06consort, 10udina) were judged in game and kept. The crowd is tagged sta20_presidium_*, sta20_lounge_*, and sta20_amb_*, plus the Keepers and generic staff (the Consort's acolytes and clients, the embassy diplomats); named and quest characters are left out, except Avina, the guide VI, at her three Presidium Tourism Terminals (sta20_avina*). The Citadel Tower elevator car (with its door, console, lights, and the sky light that alone fills its shell, channel Unnamed_1) is borrowed from BIOA_STA70_01_PLC, where ME1 keeps it, parked at the Presidium's Tower corridor; its landing frame (beams, walls, and header) and the bottom 37 m of its shaft come from BIOA_STA70_01_LAY. The Presidium legs of two more cars ride in from where ME1 keeps them, each car parked at its stop A until the game moves it (Cars/, from ME1's matinee stops): the car to the Wards' C-Sec office (BIOA_STA60_11_PLC InterpActor_8, its looping shaft segments, and its shaft and segments from BIOA_STA60_11_LAY down to just past its midpoint) and the car to the C-Sec Academy (BIOA_STA30_07_PLC InterpActor_1, its segments, and the shaft above its midpoint from BIOA_STA30_07_LAY).",
       "music": ["Presidium"],
       "music_volumes": "ME1/BIOA_STA00.pcc",
       "stream_volumes": "ME1/BIOA_STA00.pcc",
@@ -45,7 +49,11 @@
       "collision_bounds": { "min": [-125, -45, -145], "max": [140, 80, 225] },
       "borrow": [
         { "package": "ME1/BIOA_STA70_01_PLC.pcc", "actors": "InterpActor_11,BioDoor_13,BioUseable_24,BioInert_0,BioStage_5,SpotLightMovable_4,SpotLightMovable_5,SpotLightMovable_6,PointLight_136,StaticLightCollectionActor_117.SkyLight_0_LC" },
-        { "package": "ME1/BIOA_STA70_01_LAY.pcc", "actors": "StaticMeshActor_11,StaticMeshActor_12,StaticMeshActor_13,StaticMeshActor_14,StaticMeshActor_15,StaticMeshActor_16,StaticMeshActor_17,StaticMeshActor_18,StaticMeshActor_19,StaticMeshActor_20,StaticMeshActor_21,StaticMeshActor_343", "clip": { "min": [70, 0, -78], "max": [85, 40, -63] } }
+        { "package": "ME1/BIOA_STA70_01_LAY.pcc", "actors": "StaticMeshActor_11,StaticMeshActor_12,StaticMeshActor_13,StaticMeshActor_14,StaticMeshActor_15,StaticMeshActor_16,StaticMeshActor_17,StaticMeshActor_18,StaticMeshActor_19,StaticMeshActor_20,StaticMeshActor_21,StaticMeshActor_343", "clip": { "min": [70, 0, -78], "max": [85, 40, -63] } },
+        { "package": "ME1/BIOA_STA60_11_PLC.pcc", "actors": "InterpActor_8,InterpActor_19,InterpActor_20,InterpActor_21,InterpActor_22" },
+        { "package": "ME1/BIOA_STA60_11_LAY.pcc", "actors": "StaticMeshActor_135,StaticMeshActor_46,StaticMeshActor_47,StaticMeshActor_48,StaticMeshActor_93,StaticMeshActor_94", "clip": { "min": [20, -92, -16], "max": [68, 3, -3] } },
+        { "package": "ME1/BIOA_STA30_07_PLC.pcc", "actors": "InterpActor_1,InterpActor_3,InterpActor_4,InterpActor_5,InterpActor_6,InterpActor_7" },
+        { "package": "ME1/BIOA_STA30_07_LAY.pcc", "actors": "StaticMeshActor_1095,StaticMeshActor_11,StaticMeshActor_9,StaticMeshActor_15" }
       ],
       "packages": [
         "ME1/BIOA_STA20_??_LAY.pcc",
@@ -85,6 +93,7 @@
       ],
       "light_passes": true,
       "paths": true,
+      "cover_version": 2,
       "exclude": [
         { "package": "BioA_MPNov_000_BG", "actors": "InterpActor_5,InterpActor_6,InterpActor_7,InterpActor_8,InterpActor_9,InterpActor_10,InterpActor_11,InterpActor_12,InterpActor_13,InterpActor_14" },
         { "package": "BioD_MPNov", "actors": "InterpActor_0,InterpActor_1,InterpActor_3,InterpActor_4,Emitter_*" }
