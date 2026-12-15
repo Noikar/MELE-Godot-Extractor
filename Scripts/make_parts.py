@@ -44,6 +44,9 @@ import os
 FACES_FORMAT = 3
 # Bumped when the human creator's export changes (2: hair keeps its opacity), so it extracts again.
 CREATOR_FORMAT = 2
+# Bumped when the clip libraries' export changes (2: each in-place clip's removed root travel on the
+# Armature's extras, root_travel, for cover maneuvers), so only they extract again.
+CLIPS_FORMAT = 2
 
 # LE3's Omega DLC package with Nyreen's head, armor, and clips (paths ME3/<DLC>/<file>).
 NYREEN = "ME3/DLC_EXP_Pack002/BioH_Nyreen_00.pcc"
@@ -270,7 +273,7 @@ def main() -> None:
     for frame, f in FRAMES.items():
         clips = swap_clips(clip_args(characters[f["clips_from"]]), f.get("clip_swaps", {}))
         parts.append({"id": f"clips_{frame}", "part": "clips", "frame": frame, "label": f"{frame} clips",
-                      "package": f["package"], "out": f"clips/{frame}.glb",
+                      "package": f["package"], "format": CLIPS_FORMAT, "out": f"clips/{frame}.glb",
                       "args": [f["mesh"], "--clips-only"] + clips})
     for frame, f in FRAMES.items():
         if not f.get("body", True):

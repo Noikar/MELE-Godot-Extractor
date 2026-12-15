@@ -18,6 +18,14 @@ namespace LexExport;
 // lengths. That's what lets one clip play on differently proportioned bodies and faces.
 public static class AnimationBaker
 {
+    // The root travel an in-place clip had taken out (Bake's travel): frames per second, and per
+    // frame the root's flat offset from its first frame in the model's glTF space (m).
+    public sealed class ClipTravel
+    {
+        public float Rate;
+        public List<Vector3> Points = new List<Vector3>();
+    }
+
     // bindBones: bones held at their bind pose for this clip instead of following it, e.g. the
     // neck and head when a borrowed human clip droops a salarian's longer neck. compact leaves
     // out the translation tracks of bones that keep their bind translation and writes a single
@@ -26,10 +34,13 @@ public static class AnimationBaker
     // pose's difference from a base pose on top of the clip, as ME2's BioAnimNodeBlendAdditive does
     // (a krogan's pistol hold, KRO_CB_Pistol_CB_IdleOffset minus KRO_CB_Rifle_CB_IdlePose, over its
     // rifle locomotion): per bone, rotation = (pose * base^-1) * clip and position += pose - base.
-    // Returns how many of the clip's tracks found a bone (0: nothing was baked).
+    // travel, when given and the clip is baked in place, gets the root travel taken out of it: per
+    // frame, the root's horizontal offset from its first frame, in the model's glTF space (m), so
+    // the game can move the body as the clip was authored to (cover maneuvers; empty when the clip
+    // barely moves). Returns how many of the clip's tracks found a bone (0: nothing was baked).
     public static int Bake(IMEPackage pcc, string sequencePath, string clipName, MergedSkeleton skeleton,
         NodeBuilder[] joints, bool inPlace, IReadOnlyCollection<string> bindBones = null, bool compact = false,
-        AdditivePose additive = null)
+        AdditivePose additive = null, ClipTravel travel = null)
     {
         ExportEntry export = pcc.FindExport(sequencePath)
             ?? throw new ArgumentException($"No export '{sequencePath}' in {Path.GetFileName(pcc.FilePath)}.");
@@ -111,8 +122,19 @@ public static class AnimationBaker
             // e.g. a cover lean's step out past the edge, which the controller moves instead.
             if (inPlace && speed > 0.01f)
             {
-                Vector3 travel = UnrealSpace.Position(end) - UnrealSpace.Position(start);
-                travelNote = $", travel ({travel.X:F2}, {travel.Y:F2}, {travel.Z:F2}) m";
+                Vector3 total = UnrealSpace.Position(end) - UnrealSpace.Position(start);
+                travelNote = $", travel ({total.X:F2}, {total.Y:F2}, {total.Z:F2}) m";
+                // Frame by frame, as the clip's keys play it (spread keys included), flat.
+                if (travel != null)
+                {
+                    travel.Rate = rate;
+                    Vector3 first = UnrealSpace.Position(FromPsa(keys.Position(psa, info, rootBone, 0)));
+                    for (int f = 0; f < frames; f++)
+                    {
+                        Vector3 offset = UnrealSpace.Position(FromPsa(keys.Position(psa, info, rootBone, f))) - first;
+                        travel.Points.Add(new Vector3(offset.X, 0f, offset.Z));
+                    }
+                }
             }
         }
 

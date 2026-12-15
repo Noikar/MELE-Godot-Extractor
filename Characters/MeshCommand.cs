@@ -253,6 +253,7 @@ public static class MeshCommand
             NodeBuilder[] joints = skeleton.BuildNodes(out NodeBuilder armature);
             JsonObject extras = new JsonObject();
             JsonObject clipSounds = new JsonObject();
+            JsonObject clipTravel = new JsonObject();
             Dictionary<string, JsonObject> soundCache = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
             string outDir = Path.GetDirectoryName(Path.GetFullPath(outPath))!;
             for (int a = 0; a < anims.Count; a++)
@@ -266,12 +267,17 @@ public static class MeshCommand
                     additive = new AnimationBaker.AdditivePose(PackageFor(pose.Length > 1 ? pose[1] : null), pose[0],
                         PackageFor(from.Length > 1 ? from[1] : null), from[0]);
                 }
-                AnimationBaker.Bake(PackageFor(package), animPath, clip, skeleton, joints, inPlace: true, bind, additive: additive);
+                AnimationBaker.ClipTravel travel = new AnimationBaker.ClipTravel();
+                AnimationBaker.Bake(PackageFor(package), animPath, clip, skeleton, joints, inPlace: true, bind, additive: additive, travel: travel);
+                if (travel.Points.Count > 1)
+                    clipTravel[clip] = TravelJson(travel);
                 if (sounds && SoundExport.ClipSounds(PackageFor(package), FindExport(PackageFor(package), animPath, "AnimSequence"), outDir, soundCache) is JsonArray played)
                     clipSounds[clip] = played;
             }
             if (clipSounds.Count > 0)
                 extras["clip_sounds"] = clipSounds;
+            if (clipTravel.Count > 0)
+                extras["root_travel"] = clipTravel;
             if (vfx != null)
                 extras["weapon_vfx"] = WeaponVfx.Export(pcc, vfx, outDir);
             if (partTargets.Count > 0)
@@ -286,6 +292,19 @@ public static class MeshCommand
                 other.Dispose();
             ShaderAnalysis.Forget(pcc);
         }
+    }
+
+    // A clip's removed root travel for the Armature's extras: { "rate": fps, "xz": [x0, z0, x1, z1,
+    // ...] } (m, to the millimeter), the game's path for cover maneuvers (CharacterModel.root_travel).
+    private static JsonObject TravelJson(AnimationBaker.ClipTravel travel)
+    {
+        JsonArray xz = new JsonArray();
+        foreach (Vector3 point in travel.Points)
+        {
+            xz.Add(MathF.Round(point.X, 3));
+            xz.Add(MathF.Round(point.Z, 3));
+        }
+        return new JsonObject { ["rate"] = travel.Rate, ["xz"] = xz };
     }
 
     private static void RemapMaterials(IMEPackage pcc, SkeletalMesh mesh, ExportEntry source)
