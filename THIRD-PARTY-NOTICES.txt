@@ -36,6 +36,10 @@ SharpDX.dll, SharpDX.D3DCompiler.dll            SharpDX 4.2.0, MIT
 SharpGLTF.Core/Runtime/Toolkit.dll              1.0.6, MIT
 SixLabors.ImageSharp.dll                        3.1.12, Six Labors Split License 1.0 (Apache 2.0 terms
                                                 for open-source use)
+d3dcompiler_47.dll                              Microsoft's HLSL compiler, as shipped with Legendary Explorer;
+                                                Copyright (c) Microsoft Corporation, redistributable under
+                                                the Windows SDK's redistribution terms. Loaded under Wine,
+                                                whose own copy disassembles shaders differently.
 System.IO.Hashing.dll                           10.0.2 (dotnet/runtime), MIT, same notices as the
                                                 .NET runtime below
 .NET 8 runtime (all other .dll files,           8.0.31 (dotnet/runtime), MIT, with the runtime's own

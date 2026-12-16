@@ -975,6 +975,8 @@ public partial class LevelBuilder
             ["me_paths"] = new JsonObject { ["points"] = points, ["kinds"] = kinds, ["links"] = links, ["spawns"] = spawns },
             // The level's cover slots (LevelCover.cs), their markers by the path indices above.
             ["me_cover"] = WriteCover(index),
+            // The combat zones (LevelZones.cs), which the slots above name by index.
+            ["me_zones"] = WriteZones(),
         };
     }
 

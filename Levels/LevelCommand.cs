@@ -495,7 +495,10 @@ public partial class LevelBuilder
                 AddPathNetwork(pcc);
             // Its cover slots, written beside the paths (LevelCover.cs).
             if (Paths && only == null)
+            {
                 AddCover(pcc);
+                AddZones(pcc);
+            }
         }
         finally
         {
@@ -2417,6 +2420,7 @@ public partial class LevelBuilder
         {
             Console.WriteLine(PathSummary());
             Console.WriteLine(CoverSummary());
+            Console.WriteLine(ZoneSummary());
         }
         if (_skipped.Count > 0)
             Console.WriteLine("Skipped: " + string.Join(", ", _skipped.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} {kv.Value}")));

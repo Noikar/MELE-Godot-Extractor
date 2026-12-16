@@ -104,11 +104,13 @@ public static class Program
 
         // Native helpers LEX ships next to its DLLs (texture conversion, etc.).
         SetDllDirectory(LexDir);
+        if (Wine.IsRunning)
+            Wine.UseShippedShaderCompiler(LexDir);
 
         LegendaryExplorerCoreLib.InitLib(TaskScheduler.Default, s => Console.Error.WriteLine($"[LEX] {s}"));
 
         // LE packages are Oodle-compressed; the game ships the decompressor.
-        if (!OodleHelper.EnsureOodleDll(GameRoot))
+        if (!OodleHelper.EnsureOodleDll(GameRoot) && !LoadGameOodle(GameRoot))
         {
             Console.Error.WriteLine($"Could not load the Oodle DLL from {GameRoot}.");
             return 2;
@@ -137,6 +139,7 @@ public static class Program
                 "shaders" when args.Length >= 3 => ShadersCommand.Run(args[1], args[2..]),
                 "2da" when args.Length >= 3 => TableCommand.Run(args[1], args[2]),
                 "items" when args.Length >= 2 => ItemsCommand.Run(args[1]),
+                "difficulty" when args.Length >= 2 => DifficultyCommand.Run(args[1]),
                 "armor-audit" when args.Length >= 3 => ArmorAuditCommand.Run(args[1], args[2]),
                 "creator" when args.Length >= 2 => CreatorCommand.Run(args[1..]),
                 "faces" when args.Length >= 4 => FacesCommand.Run(args[1..]),
@@ -336,6 +339,29 @@ public static class Program
 
         Match match = Regex.Match(path ?? "", @"[/\\](ME[123])[/\\]BioGame[/\\]CookedPCConsole[/\\](.+)$", RegexOptions.IgnoreCase);
         return match.Success ? $"{match.Groups[1].Value.ToUpperInvariant()}/{match.Groups[2].Value}" : path;
+    }
+
+    // EnsureOodleDll only finds the DLL through LEX's own install detection (the registry),
+    // which comes up empty under Wine/Proton, and it never looks under the root it's given.
+    // Each game ships the DLL in Game\ME<n>\Binaries\Win64, so load the first one there.
+    private static bool LoadGameOodle(string gameRoot)
+    {
+        foreach (string game in new[] { "ME1", "ME2", "ME3" })
+        {
+            string dll = Path.Combine(gameRoot, "Game", game, "Binaries", "Win64", CompressionHelper.OODLE_DLL_NAME);
+            if (!File.Exists(dll))
+                continue;
+            try
+            {
+                OodleHelper.LoadOodleDll(dll);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"Couldn't load {dll}: {ex.Message}");
+            }
+        }
+        return false;
     }
 
     private static string ResolveLexDir()

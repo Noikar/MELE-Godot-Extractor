@@ -41,6 +41,8 @@ public partial class LevelBuilder
         public List<(int Direction, CoverRef Target)> Swats = new List<(int, CoverRef)>();
         public List<(int Direction, CoverRef Target)> Turns = new List<(int, CoverRef)>();
         public List<CoverRef> Overlaps = new List<CoverRef>();
+        // Its marker's encompassing volumes that may be combat zones (LevelZones.cs).
+        public List<string> ZoneKeys = new List<string>();
     }
 
     private sealed class CoverLinkInfo
@@ -137,6 +139,7 @@ public partial class LevelBuilder
                     PropertyCollection markerProps = marker.GetProperties();
                     Vector3 markerAt = UnrealTransform.ActorToWorld(markerProps).Translation;
                     _coverMarkerGaps.Add(Vector3.Distance(markerAt, ueAt));
+                    entry.ZoneKeys = MarkerZoneKeys(pcc, markerProps);
                     foreach (ObjectProperty specRef in markerProps.GetProp<ArrayProperty<ObjectProperty>>("PathList") ?? new ArrayProperty<ObjectProperty>("PathList"))
                     {
                         if (!pcc.TryGetUExport(specRef.Value, out ExportEntry spec))
@@ -189,7 +192,8 @@ public partial class LevelBuilder
     // "links" ({"first", "count", "looped", "circular"}: a link's slots are "slots"[first ..
     // first + count), in order, each neighboring pair a segment) and "slots" ({"at": [x, y, z],
     // "facing": [x, y, z] into the cover, "type", "link", "actions", and when present "marker"
-    // (its path point), "mantle" ([slot, point]: where a mantle over it lands), "slip"
+    // (its path point), "zones" (indices into "me_zones", LevelZones.cs), "mantle" ([slot,
+    // point]: where a mantle over it lands), "slip"
     // ([direction, slot, point] each: -1 left, 1 right), and "overlap" (slots too close to share,
     // UE3's OverlapClaims)}). A target's slot or point is -1 when it has none: a slip or mantle
     // may land on a plain PathNode, and a slot's marker may be off the walkable network.
@@ -207,6 +211,7 @@ public partial class LevelBuilder
             slotCount[link.Key] = link.Slots.Count;
             count += link.Slots.Count;
         }
+        Dictionary<string, int> zoneIndex = ZoneIndex();
         // Each slot's marker, by slot index.
         List<string> markerOf = _coverLinks.SelectMany(l => l.Slots).Select(s => s.MarkerKey).ToList();
         int PointOf(string key) => key != null && pathIndex.TryGetValue(key, out int point) ? point : -1;
@@ -286,6 +291,10 @@ public partial class LevelBuilder
                 }
                 if (overlaps.Count > 0)
                     entry["overlap"] = overlaps;
+                // The combat zones holding it (indices into "me_zones").
+                JsonArray zones = new JsonArray(slot.ZoneKeys.Where(zoneIndex.ContainsKey).Select(k => zoneIndex[k]).Distinct().OrderBy(z => z).Select(z => (JsonNode)z).ToArray());
+                if (zones.Count > 0)
+                    entry["zones"] = zones;
                 slots.Add(entry);
 
                 _coverSlots++;
