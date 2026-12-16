@@ -110,6 +110,23 @@
         "notify": "Wwise_Generic_GUI.Play_gui_notification@ME2/SFXGame.pcc",
         "exit": "Wwise_Generic_GUI.Play_InGameGuiExit"
       }
+    },
+    {
+      "id": "coverhud",
+      "label": "Cover maneuver holograms",
+      "note": "Not a power: ME3's cover prompts (BioPlayerController.TickCoverVisualization's CE_* client effects, BioVFX_Gui_CoverHUD): blue hologram arrows on the player's God bone while the stick pushes toward a vault, slip, or swat turn. Mid and standing (_high) cover have their own placements. ME3 has none for the 90-degree turn or for taking cover.",
+      "package": "ME3/SFXGame.pcc",
+      "vfx": {
+        "mantle": "BioVFX_Gui_CoverHUD.VCFX.Hud_CoverClimb_VCFX",
+        "swat_left": "BioVFX_Gui_CoverHUD.VCFX.Hud_SwatTurn_Left",
+        "swat_right": "BioVFX_Gui_CoverHUD.VCFX.Hud_SwatTurn_Right",
+        "swat_left_high": "BioVFX_Gui_CoverHUD.VCFX.Hud_SwatTurn_Left_High",
+        "swat_right_high": "BioVFX_Gui_CoverHUD.VCFX.Hud_SwatTurn_Right_High",
+        "slip_left": "BioVFX_Gui_CoverHUD.VCFX.Hud_CoverSlip_Left",
+        "slip_right": "BioVFX_Gui_CoverHUD.VCFX.Hud_CoverSlip_Right",
+        "slip_left_high": "BioVFX_Gui_CoverHUD.VCFX.Hud_CoverSlip_Left_High",
+        "slip_right_high": "BioVFX_Gui_CoverHUD.VCFX.Hud_CoverSlip_Right_High"
+      }
     }
   ]
 }

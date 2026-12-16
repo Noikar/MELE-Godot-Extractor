@@ -150,7 +150,11 @@ public static class ManifestCommand
         string package = Program.ResolvePackage(entry.GetProperty("package").GetString());
         string folder = Path.Combine(outDir, id);
         JsonObject sounds = new JsonObject();
-        foreach (JsonProperty sound in entry.GetProperty("sounds").EnumerateObject())
+        // An entry with visuals only (the cover holograms) has no "sounds": its sounds.json is empty.
+        IEnumerable<JsonProperty> listed = entry.TryGetProperty("sounds", out JsonElement soundList)
+            ? soundList.EnumerateObject()
+            : [];
+        foreach (JsonProperty sound in listed)
         {
             string[] parts = sound.Value.GetString().Split('@', 2);
             string from = parts.Length == 2 ? Program.ResolvePackage(parts[1]) : package;
@@ -158,6 +162,7 @@ public static class ManifestCommand
                 ? IsactPowerSound(from, parts[0], folder)
                 : WwiseExport.Export(from, parts[0], folder, sound.Name);
         }
+        Directory.CreateDirectory(folder);
         OutputFiles.Write(Path.Combine(folder, "sounds.json"), temporary =>
             File.WriteAllText(temporary, sounds.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
         if (entry.TryGetProperty("vfx", out JsonElement vfx))
